@@ -1,0 +1,381 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootLayout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0D0D12">
+
+    <com.example.yandexmusicscreensaver.ShootingStarsView
+        android:id="@+id/shootingStarsView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/bgBlurArt"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:alpha="0.45" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#66000000" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal">
+
+        <!-- ЛЕВАЯ ПАНЕЛЬ (20% ШИРИНЫ ЭКРАНА) -->
+        <LinearLayout
+            android:id="@+id/leftSidePanel"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.20"
+            android:orientation="vertical"
+            android:background="#80000000"
+            android:padding="16dp"
+            android:gravity="center_horizontal">
+
+            <!-- 1. ВЕРХ ПАНЕЛИ: ПОГОДА -->
+            <LinearLayout
+                android:id="@+id/weatherContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:id="@+id/weatherTemp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="--°"
+                    android:textColor="#FFFFFF"
+                    android:textSize="28sp"
+                    android:fontFamily="sans-serif-bold"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/weatherDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="Погода"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="15sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+            </LinearLayout>
+
+            <!-- 2. СЕРЕДИНА ПАНЕЛИ: НАВИГАТОР / СПИДОМЕТР + ИЗБРАННОЕ -->
+            <FrameLayout
+                android:id="@+id/middleBlockContainer"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="8dp">
+
+                <!-- БЛОК НАВИГАТОРА -->
+                <LinearLayout
+                    android:id="@+id/navContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:gravity="center"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?attr/selectableItemBackground"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/navIcon"
+                        android:layout_width="96dp"
+                        android:layout_height="96dp"
+                        android:scaleType="fitCenter" />
+
+                    <TextView
+                        android:id="@+id/navDistance"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center"
+                        android:text="200 м"
+                        android:textColor="#FFFFFF"
+                        android:textSize="32sp"
+                        android:fontFamily="sans-serif-bold"
+                        android:maxLines="1"
+                        android:autoSizeTextType="uniform"
+                        android:autoSizeMinTextSize="22sp"
+                        android:autoSizeMaxTextSize="34sp" />
+
+                    <TextView
+                        android:id="@+id/navStreet"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center"
+                        android:text=""
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="18sp"
+                        android:fontFamily="sans-serif"
+                        android:maxLines="2"
+                        android:ellipsize="end" />
+                </LinearLayout>
+
+                <!-- БЛОК СПИДОМЕТРА / ТАЙМЕРА ОСТАНОВКИ -->
+                <LinearLayout
+                    android:id="@+id/speedContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:gravity="center">
+
+                    <TextView
+                        android:id="@+id/speedOrStopValue"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="0"
+                        android:textColor="#FFFFFF"
+                        android:textSize="54sp"
+                        android:fontFamily="sans-serif-bold"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:autoSizeTextType="uniform"
+                        android:autoSizeMinTextSize="32sp"
+                        android:autoSizeMaxTextSize="58sp" />
+
+                    <TextView
+                        android:id="@+id/speedOrStopLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="км/ч"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="18sp"
+                        android:fontFamily="sans-serif" />
+                </LinearLayout>
+
+                <!-- v.24: ВЫЕЗЖАЮЩАЯ ПАНЕЛЬ ИЗБРАННОГО -->
+                <androidx.cardview.widget.CardView
+                    android:id="@+id/favoritesPanel"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    app:cardBackgroundColor="#F2111115"
+                    app:cardCornerRadius="16dp"
+                    app:cardElevation="12dp"
+                    android:visibility="invisible"
+                    android:translationX="-500dp">
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/favoritesRecyclerView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:padding="8dp"
+                        android:clipToPadding="false" />
+
+                </androidx.cardview.widget.CardView>
+
+            </FrameLayout>
+
+            <!-- 3. НИЗ ПАНЕЛИ: КНОПКИ APP DRAWER И НАСТРОЙКИ -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center">
+
+                <!-- Кнопка App Drawer (слева) -->
+                <ImageButton
+                    android:id="@+id/btnAppDrawer"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:layout_marginEnd="32dp"
+                    android:background="@drawable/bg_circle_button"
+                    android:src="@android:drawable/ic_menu_sort_by_size"
+                    app:tint="#FFFFFF"
+                    android:scaleType="centerInside"
+                    android:padding="11dp" />
+
+                <!-- Кнопка Настройки (справа) -->
+                <ImageButton
+                    android:id="@+id/btnSettings"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_circle_button"
+                    android:src="@android:drawable/ic_menu_preferences"
+                    app:tint="#FFFFFF"
+                    android:scaleType="centerInside"
+                    android:padding="11dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ЦЕНТРАЛЬНАЯ И ПРАВАЯ ЗОНЫ (80% ВМЕСТЕ: 40% ЧАСЫ/ТРЕК + 40% ОБЛОЖКА) -->
+        <LinearLayout
+            android:id="@+id/centerMainArea"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.80"
+            android:orientation="horizontal"
+            android:padding="24dp"
+            android:gravity="center_vertical">
+
+            <!-- ЗОНА 2: ЧАСЫ, ДАТА И ПЕСНЯ (40% ОТ ЭКРАНА) -->
+            <LinearLayout
+                android:id="@+id/clockAndTrackArea"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.50"
+                android:orientation="vertical"
+                android:paddingStart="8dp"
+                android:paddingEnd="28dp"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/clockTime"
+                    android:layout_width="match_parent"
+                    android:layout_height="156dp"
+                    android:gravity="bottom|start"
+                    android:text="12:00"
+                    android:textColor="#FFFFFF"
+                    android:textSize="140sp"
+                    android:autoSizeTextType="uniform"
+                    android:autoSizeMinTextSize="84sp"
+                    android:autoSizeMaxTextSize="220sp"
+                    android:autoSizeStepGranularity="2sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="-0.02"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/clockDate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="суббота, 21 ноября"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="24sp"
+                    android:fontFamily="sans-serif"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+                <Space
+                    android:id="@+id/spacerBetweenDateAndTrack"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/trackInfoContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/trackTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Яндекс Музыка"
+                        android:textColor="#FFFFFF"
+                        android:textSize="30sp"
+                        android:fontFamily="sans-serif-bold"
+                        android:maxLines="2"
+                        android:ellipsize="end" />
+
+                    <TextView
+                        android:id="@+id/trackArtist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Ожидание трека..."
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="22sp"
+                        android:fontFamily="sans-serif"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ЗОНА 1: ОБЛОЖКА АЛЬБОМА (40% ОТ ЭКРАНА) - СПРАВА -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/albumCard"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.50"
+                app:cardCornerRadius="28dp"
+                app:cardElevation="16dp"
+                app:cardBackgroundColor="#1E1E24">
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
+
+                    <ImageView
+                        android:id="@+id/albumArt"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="centerCrop" />
+
+                    <View
+                        android:id="@+id/pauseDimOverlay"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="#8C000000"
+                        android:visibility="gone" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="88dp"
+                        android:layout_gravity="bottom"
+                        android:background="@drawable/gradient_bottom" />
+
+                    <!-- Лайк (СЛЕВА) -->
+                    <ImageButton
+                        android:id="@+id/btnLike"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_gravity="bottom|start"
+                        android:layout_margin="14dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_like_outline"
+                        app:tint="#FFFFFF"
+                        android:alpha="1.0"
+                        android:scaleType="centerInside"
+                        android:padding="10dp" />
+
+                    <!-- Дизлайк (СПРАВА) -->
+                    <ImageButton
+                        android:id="@+id/btnDislike"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_gravity="bottom|end"
+                        android:layout_margin="14dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_dislike"
+                        app:tint="#FFFFFF"
+                        android:alpha="1.0"
+                        android:scaleType="centerInside"
+                        android:padding="10dp" />
+                </FrameLayout>
+            </androidx.cardview.widget.CardView>
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/buildVersionTag"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="12dp"
+        android:text="v.24"
+        android:textColor="#40FFFFFF"
+        android:textSize="14sp" />
+
+</FrameLayout>
