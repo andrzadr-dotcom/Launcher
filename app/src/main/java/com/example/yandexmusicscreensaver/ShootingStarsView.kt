@@ -16,9 +16,9 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 class ShootingStarsView @JvmOverloads constructor(
-    context: Context,
+    ctx: Context,
     attrs: AttributeSet? = null
-) : View(context, attrs) {
+) : View(ctx, attrs) {
 
     private data class Star(
         var startX: Float,

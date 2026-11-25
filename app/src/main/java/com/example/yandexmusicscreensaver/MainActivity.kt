@@ -99,6 +99,8 @@ class MainActivity : AppCompatActivity() {
     private val dateFormat = SimpleDateFormat("EEEE, d MMMM", Locale.forLanguageTag("ru"))
 
     private var lastBitmap: Bitmap? = null
+    private var swipeStartX = 0f
+    private var swipeStartY = 0f
     private var isSwipingOut = false
     private var waitingForNewArtAfterSwipe = false
     private var lastRawNavIcon: Bitmap? = null
@@ -155,6 +157,31 @@ class MainActivity : AppCompatActivity() {
 
         loadSettings()
     }
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        ev?.let { event ->
+            val screenWidth = resources.displayMetrics.widthPixels
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    swipeStartX = event.rawX
+                    swipeStartY = event.rawY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - swipeStartX
+                    val dy = event.rawY - swipeStartY
+
+                    // Свайп вправо для открытия
+                    if (!favoriteController.isOpen && swipeStartX < screenWidth * 0.25f && dx > 60f && Math.abs(dx) > Math.abs(dy)) {
+                        favoriteController.openPanel()
+                    }
+                    // Свайп влево для закрытия
+                    else if (favoriteController.isOpen && dx < -60f && Math.abs(dx) > Math.abs(dy)) {
+                        favoriteController.closePanel()
+                    }
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -164,8 +191,19 @@ class MainActivity : AppCompatActivity() {
                 shootingStarsView.visibility = View.VISIBLE
                 shootingStarsView.start()
             }
+
+            // Запрещаем системе Android перехватывать свайпы в левой панели
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val exclusionRect = android.graphics.Rect(
+                    0, 0,
+                    (resources.displayMetrics.widthPixels * 0.20f).toInt(),
+                    resources.displayMetrics.heightPixels
+                )
+                findViewById<View>(R.id.rootLayout).systemGestureExclusionRects = listOf(exclusionRect)
+            }
         }
     }
+
 
     override fun onResume() {
         super.onResume()
@@ -179,7 +217,6 @@ class MainActivity : AppCompatActivity() {
         }
         updateMediaAndNavUI()
     }
-
     override fun onPause() {
         super.onPause()
         shootingStarsView.stop()
@@ -266,13 +303,15 @@ class MainActivity : AppCompatActivity() {
             appDrawerController.toggle()
         }
 
-        navContainer.setOnClickListener {
+        // v.24.1: Теперь навигатор открывается ДОЛГИМ нажатием (зажимом), чтобы не мешать свайпу
+        val navLongClick = View.OnLongClickListener {
             openYandexNavigator()
+            true
         }
-
-        speedContainer.setOnClickListener {
-            openYandexNavigator()
-        }
+        navContainer.setOnClickListener(null)
+        navContainer.setOnLongClickListener(navLongClick)
+        speedContainer.setOnClickListener(null)
+        speedContainer.setOnLongClickListener(navLongClick)
 
         clockTime.setOnLongClickListener {
             if (!MediaNotificationListener.isMusicActive) {
@@ -283,7 +322,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-
     @SuppressLint("ClickableViewAccessibility")
     private fun setupPhysicalCardSwipe() {
         var downX = 0f
@@ -418,3 +456,596 @@ class MainActivity : AppCompatActivity() {
             .withEndAction { isSwipingOut = false }
             .start()
     }
+    private fun updateMediaAndNavUI() {
+        val musicActive = MediaNotificationListener.isMusicActive
+        val musicPaused = MediaNotificationListener.isMusicPaused
+
+        if (musicActive && waitingForBackgroundMusicReturn) {
+            waitingForBackgroundMusicReturn = false
+            try {
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                am.moveTaskToFront(taskId, android.app.ActivityManager.MOVE_TASK_NO_USER_ACTION)
+            } catch (_: Exception) {
+                val back = Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                }
+                startActivity(back)
+            }
+        }
+
+        if (musicActive) {
+            shootingStarsView.stop()
+            shootingStarsView.visibility = View.GONE
+            bgBlurArt.visibility = View.VISIBLE
+            albumCard.visibility = View.VISIBLE
+            trackInfoContainer.visibility = View.VISIBLE
+
+            clockAndTrackArea.setPadding(dpToPx(8), 0, dpToPx(28), 0)
+            clockAndTrackArea.gravity = Gravity.TOP
+            clockTime.gravity = Gravity.TOP or Gravity.START
+            clockDate.gravity = Gravity.START
+            spacerBetweenDateAndTrack.visibility = View.VISIBLE
+            pauseDimOverlay.visibility = if (musicPaused) View.VISIBLE else View.GONE
+        } else {
+            albumCard.visibility = View.GONE
+            trackInfoContainer.visibility = View.GONE
+            bgBlurArt.visibility = View.GONE
+
+            clockAndTrackArea.setPadding(dpToPx(8), 0, dpToPx(8), 0)
+            clockAndTrackArea.gravity = Gravity.CENTER_VERTICAL
+            clockTime.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            clockDate.gravity = Gravity.CENTER_HORIZONTAL
+            spacerBetweenDateAndTrack.visibility = View.GONE
+            pauseDimOverlay.visibility = View.GONE
+
+            shootingStarsView.visibility = View.VISIBLE
+            shootingStarsView.start()
+        }
+
+        val title = MediaNotificationListener.currentTitle
+        val artist = MediaNotificationListener.currentArtist
+        val art = MediaNotificationListener.currentArt
+        val isLiked = MediaNotificationListener.isLiked
+
+        if (!title.isNullOrEmpty()) trackTitle.text = title
+        if (!artist.isNullOrEmpty()) trackArtist.text = artist
+
+        if (art != null && art != lastBitmap) {
+            lastBitmap = art
+            if (waitingForNewArtAfterSwipe) {
+                albumArt.setImageBitmap(art)
+                bgBlurArt.setImageBitmap(art)
+                revealNewCardAfterSwipe()
+            } else {
+                setImageWithCrossfade(albumArt, art)
+                setImageWithCrossfade(bgBlurArt, art)
+            }
+        }
+
+        btnLike.setImageResource(
+            if (isLiked) R.drawable.ic_like_filled else R.drawable.ic_like_outline
+        )
+        btnLike.alpha = 1.0f
+        btnDislike.alpha = 1.0f
+
+        if (MediaNotificationListener.isNavActive) {
+            navContainer.visibility = View.VISIBLE
+            speedContainer.visibility = View.GONE
+
+            val distStr = MediaNotificationListener.navDistance ?: ""
+            navDistance.text = distStr
+
+            val streetStr = MediaNotificationListener.navStreet
+            if (!streetStr.isNullOrEmpty()) {
+                navStreet.text = streetStr
+                navStreet.visibility = View.VISIBLE
+            } else {
+                navStreet.visibility = View.GONE
+            }
+
+            val rawIcon = MediaNotificationListener.navIcon
+            if (rawIcon != null) {
+                if (rawIcon != lastRawNavIcon) {
+                    lastRawNavIcon = rawIcon
+                    processedNavIcon = extractCleanWhiteArrow(rawIcon)
+                }
+                navIcon.setImageBitmap(processedNavIcon)
+                navIcon.visibility = View.VISIBLE
+            } else {
+                navIcon.visibility = View.GONE
+            }
+
+            updateNavPulse(distStr)
+        } else {
+            navContainer.visibility = View.GONE
+            speedContainer.visibility = View.VISIBLE
+            hasBeepedForCurrentManeuver = false
+            stopNavPulse()
+        }
+    }
+
+    private fun setImageWithCrossfade(imageView: ImageView, newBitmap: Bitmap, durationMs: Int = 400) {
+        val oldDrawable = imageView.drawable
+        val newDrawable = BitmapDrawable(resources, newBitmap)
+
+        if (oldDrawable == null) {
+            imageView.setImageDrawable(newDrawable)
+            return
+        }
+
+        val transition = TransitionDrawable(arrayOf(oldDrawable, newDrawable))
+        transition.isCrossFadeEnabled = true
+        imageView.setImageDrawable(transition)
+        transition.startTransition(durationMs)
+    }
+
+    private fun updateNavPulse(distStr: String) {
+        val lower = distStr.lowercase().replace(",", ".")
+        val num = Regex("""(\d+(?:\.\d+)?)""").find(lower)?.groupValues?.getOrNull(1)?.toFloatOrNull()
+        val distanceMeters = when {
+            num == null -> Int.MAX_VALUE
+            lower.contains("км") || lower.contains("km") -> (num * 1000f).toInt()
+            else -> num.toInt()
+        }
+
+        val thresholdMeters = when {
+            currentSpeedKmh > 100 -> 1000
+            currentSpeedKmh > 77 -> 500
+            else -> 200
+        }
+
+        val shouldPulse = distanceMeters in 1..thresholdMeters
+
+        if (shouldPulse) {
+            if (!isNavPulsing) {
+                isNavPulsing = true
+                startNavPulseLoop()
+            }
+            if (currentSpeedKmh >= 90 && !hasBeepedForCurrentManeuver) {
+                hasBeepedForCurrentManeuver = true
+                playShortDoubleBeep()
+            }
+        } else {
+            hasBeepedForCurrentManeuver = false
+            if (isNavPulsing) {
+                stopNavPulse()
+            }
+        }
+    }
+
+    private fun playShortDoubleBeep() {
+        try {
+            val toneGen = android.media.ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
+            toneGen.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 220)
+            handler.postDelayed({
+                try {
+                    toneGen.release()
+                } catch (_: Exception) {
+                }
+            }, 350L)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun startNavPulseLoop() {
+        if (!isNavPulsing) return
+        navContainer.animate()
+            .scaleX(1.07f)
+            .scaleY(1.07f)
+            .alpha(0.75f)
+            .setDuration(450L)
+            .withEndAction {
+                if (!isNavPulsing) return@withEndAction
+                navContainer.animate()
+                    .scaleX(1.0f)
+                    .scaleY(1.0f)
+                    .alpha(1.0f)
+                    .setDuration(450L)
+                    .withEndAction { startNavPulseLoop() }
+                    .start()
+            }
+            .start()
+    }
+
+    private fun stopNavPulse() {
+        isNavPulsing = false
+        navContainer.animate().cancel()
+        navContainer.scaleX = 1.0f
+        navContainer.scaleY = 1.0f
+        navContainer.alpha = 1.0f
+    }
+
+    private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
+    private fun showSettingsDialog() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpToPx(24), dpToPx(16), dpToPx(24), dpToPx(8))
+        }
+
+        val btnLauncher = TextView(this).apply {
+            text = "🚀 Сделать Медиа Панель лаунчером"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setPadding(0, dpToPx(12), 0, dpToPx(12))
+            setOnClickListener {
+                try {
+                    val intent = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_HOME)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Не удалось открыть выбор лаунчера", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        layout.addView(btnLauncher)
+
+        val btnResetLauncher = TextView(this).apply {
+            text = "⚠️ Сбросить лаунчер по умолчанию"
+            textSize = 16f
+            setTextColor(Color.parseColor("#FF9800"))
+            setPadding(0, dpToPx(8), 0, dpToPx(16))
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Откройте Настройки -> Приложения -> Лаунчер", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        layout.addView(btnResetLauncher)
+
+        // v.24: Настройка автоскрытия избранного
+        val timeOptions = arrayOf(0L, 3000L, 5000L, 10000L)
+        val timeLabels = arrayOf("Никогда", "3 сек", "5 сек", "10 сек")
+        var selectedTimeIdx = timeOptions.indexOf(favoritesAutoHideMs).coerceAtLeast(0)
+
+        val btnFavHide = TextView(this).apply {
+            text = "⏱ Автоскрытие избранного: ${timeLabels[selectedTimeIdx]} (нажмите для смены)"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setPadding(0, dpToPx(8), 0, dpToPx(8))
+            setOnClickListener {
+                selectedTimeIdx = (selectedTimeIdx + 1) % timeOptions.size
+                text = "⏱ Автоскрытие избранного: ${timeLabels[selectedTimeIdx]} (нажмите для смены)"
+            }
+        }
+        layout.addView(btnFavHide)
+
+        val btnPerm = TextView(this).apply {
+            text = if (hasUsageStatsPermission()) {
+                "✓ Доступ к проверке окон выдан"
+            } else {
+                "⚠ Выдать разрешение на проверку окон"
+            }
+            textSize = 15f
+            setTextColor(if (hasUsageStatsPermission()) Color.parseColor("#4CAF50") else Color.parseColor("#FF9800"))
+            setPadding(0, dpToPx(8), 0, dpToPx(8))
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+        }
+        layout.addView(btnPerm)
+
+        val btnOverlay = TextView(this).apply {
+            val hasOverlay = Settings.canDrawOverlays(this@MainActivity)
+            text = if (hasOverlay) {
+                "✓ Разрешение «Поверх других» выдано"
+            } else {
+                "⚠ Разрешить поверх других приложений"
+            }
+            textSize = 15f
+            setTextColor(if (hasOverlay) Color.parseColor("#4CAF50") else Color.parseColor("#FF9800"))
+            setPadding(0, dpToPx(8), 0, dpToPx(16))
+            setOnClickListener {
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+        layout.addView(btnOverlay)
+
+        AlertDialog.Builder(this)
+            .setTitle("Настройки Медиа Панели v.24")
+            .setView(layout)
+            .setPositiveButton("Сохранить") { _, _ ->
+                favoritesAutoHideMs = timeOptions[selectedTimeIdx]
+                favoriteController.setAutoHideTime(favoritesAutoHideMs)
+                getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
+                    .edit().putLong("fav_auto_hide_ms", favoritesAutoHideMs).apply()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun hasUsageStatsPermission(): Boolean {
+        val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                packageName
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                packageName
+            )
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun openYandexMusicApp() {
+        val intent = packageManager.getLaunchIntentForPackage("ru.yandex.music")
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } else {
+            Toast.makeText(this, "Яндекс Музыка не установлена", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun launchYandexMusicInBackground() {
+        Toast.makeText(this, "Запускаю Яндекс Музыку в фоне...", Toast.LENGTH_SHORT).show()
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+        fun sendPlay() {
+            try {
+                val down = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                    setPackage("ru.yandex.music")
+                    putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
+                }
+                sendBroadcast(down)
+                val up = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                    setPackage("ru.yandex.music")
+                    putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
+                }
+                sendBroadcast(up)
+            } catch (_: Exception) {}
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
+        }
+
+        fun sendPause() {
+            try {
+                val down = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                    setPackage("ru.yandex.music")
+                    putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+                }
+                sendBroadcast(down)
+                val up = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                    setPackage("ru.yandex.music")
+                    putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
+                }
+                sendBroadcast(up)
+            } catch (_: Exception) {}
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
+        }
+
+        sendPlay()
+        handler.postDelayed({ sendPause() }, 500L)
+
+        handler.postDelayed({
+            if (!MediaNotificationListener.isMusicActive) {
+                val intent = packageManager.getLaunchIntentForPackage("ru.yandex.music") ?: return@postDelayed
+                waitingForBackgroundMusicReturn = true
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+
+                handler.postDelayed({ sendPlay() }, 2000L)
+                handler.postDelayed({ sendPause() }, 2500L)
+            }
+        }, 3500L)
+    }
+
+    private fun openYandexNavigator() {
+        val intent = packageManager.getLaunchIntentForPackage("ru.yandex.yandexnavi")
+            ?: packageManager.getLaunchIntentForPackage("ru.yandex.yandexmaps")
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } else {
+            Toast.makeText(this, "Яндекс Навигатор не установлен", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun initLocationAndWeather() {
+        locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+                ),
+                101
+            )
+            return
+        }
+        startLocationUpdates()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startLocationUpdates() {
+        val lm = locationManager ?: return
+        try {
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1500L, 1f, gpsListener)
+            }
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 10_000L, 10f, gpsListener)
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            var bestLoc: Location? = null
+            for (provider in lm.getProviders(true)) {
+                val loc = lm.getLastKnownLocation(provider) ?: continue
+                if (bestLoc == null || loc.time > bestLoc.time) {
+                    bestLoc = loc
+                }
+            }
+            if (bestLoc != null) {
+                fetchWeatherIfNeeded(bestLoc.latitude, bestLoc.longitude)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101 && grantResults.isNotEmpty() &&
+            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        ) {
+            startLocationUpdates()
+        }
+    }
+
+    private fun updateStopTimerIfStanding() {
+        if (stopStartTimeMs > 0L) {
+            val elapsedSec = (SystemClock.elapsedRealtime() - stopStartTimeMs) / 1000L
+            val mins = elapsedSec / 60L
+            val secs = elapsedSec % 60L
+            speedOrStopValue.text = String.format(Locale.US, "%02d:%02d", mins, secs)
+            speedOrStopLabel.text = "стоянка"
+        }
+    }
+
+    private fun fetchWeatherIfNeeded(lat: Double, lon: Double) {
+        val now = SystemClock.elapsedRealtime()
+
+        val hasWeather = weatherTemp.text != "--°"
+        if (now - lastWeatherFetchMs < 15 * 60_000L && hasWeather) return
+        if (!hasWeather && now - lastWeatherFetchMs < 2 * 60_000L) return
+
+        lastWeatherFetchMs = now
+
+        thread {
+            try {
+                val urlStr = "https://api.open-meteo.com/v1/forecast" +
+                        "?latitude=$lat&longitude=$lon&current_weather=true"
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                    requestMethod = "GET"
+                }
+                val body = conn.inputStream.use { input ->
+                    BufferedReader(InputStreamReader(input)).readText()
+                }
+                conn.disconnect()
+
+                val current = JSONObject(body).getJSONObject("current_weather")
+                val temp = Math.round(current.getDouble("temperature")).toInt()
+                val code = current.getInt("weathercode")
+                val desc = mapWeatherCode(code)
+
+                runOnUiThread {
+                    weatherTemp.text = if (temp > 0) "+$temp°" else "$temp°"
+                    weatherDesc.text = desc
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun mapWeatherCode(code: Int): String = when (code) {
+        0 -> "Ясно"
+        1, 2, 3 -> "Облачно"
+        45, 48 -> "Туман"
+        51, 53, 55, 61, 63, 65, 80, 81, 82 -> "Дождь"
+        71, 73, 75, 77, 85, 86 -> "Снег"
+        95, 96, 99 -> "Гроза"
+        else -> "Погода"
+    }
+
+    private fun extractCleanWhiteArrow(src: Bitmap): Bitmap {
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var transparentCount = 0
+        var darkCount = 0
+        var brightCount = 0
+
+        for (p in pixels) {
+            val a = Color.alpha(p)
+            if (a < 40) {
+                transparentCount++
+            } else {
+                val lum = (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+                if (lum < 110) darkCount++ else brightCount++
+            }
+        }
+
+        val total = pixels.size
+        val hasTransparentBg = transparentCount > total * 0.25f
+
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val a = Color.alpha(p)
+            val lum = (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+
+            val isArrowPixel = if (hasTransparentBg) {
+                a > 60
+            } else if (brightCount > darkCount) {
+                lum < 120
+            } else {
+                lum > 140
+            }
+
+            pixels[i] = if (isArrowPixel) Color.argb(if (hasTransparentBg) a else 255, 255, 255, 255) else Color.TRANSPARENT
+        }
+
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun updateClock() {
+        val now = Date()
+        clockTime.text = timeFormat.format(now)
+        val rawDate = dateFormat.format(now)
+        clockDate.text = rawDate.replaceFirstChar { it.uppercase() }
+    }
+
+    private fun checkNotificationPermission() {
+        val enabledListeners = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+        val myComponent = ComponentName(this, MediaNotificationListener::class.java).flattenToString()
+        if (enabledListeners == null || !enabledListeners.contains(myComponent)) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+    }
+
+    private fun enableFullscreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            or View.SYSTEM_UI_FLAG_FULLSCREEN
+                    )
+        }
+    }
+}

@@ -17,9 +17,10 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 class AppDrawerController(
-    private val context: Context,
+    private val ctx: Context,
     private val rootLayout: FrameLayout
 ) {
+    private val context get() = ctx
     private var drawerView: View? = null
     var isOpen = false
 

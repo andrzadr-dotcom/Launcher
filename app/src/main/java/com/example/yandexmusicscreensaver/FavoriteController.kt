@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.cardview.widget.CardView
@@ -25,12 +26,12 @@ class FavoriteController(
     private val favoritesPanel: CardView,
     private val favoritesRecyclerView: RecyclerView
 ) {
-    private var isOpen = false
+    var isOpen = false
     private var autoHideMs = 0L
     private val handler = Handler(Looper.getMainLooper())
     private var hideRunnable: Runnable? = null
 
-    private val prefs = context.getSharedPreferences("favorites_prefs", Context.MODE_PRIVATE)
+    private val prefs by lazy { context.getSharedPreferences("favorites_prefs", Context.MODE_PRIVATE) }
     private var favoritePackages = mutableListOf<String>()
 
     // Кэш всех приложений, чтобы не грузить каждый раз при открытии диалога
@@ -41,7 +42,7 @@ class FavoriteController(
     init {
         // Настройка сетки избранного (2 колонки)
         favoritesRecyclerView.layoutManager = GridLayoutManager(context, 2)
-        setupSwipeGestures()
+        // setupSwipeGestures()  <-- УДАЛИТЬ ИЛИ ЗАКОММЕНТИРОВАТЬ ЭТУ СТРОКУ
     }
 
     fun setAutoHideTime(ms: Long) {
@@ -55,60 +56,6 @@ class FavoriteController(
 
     private fun saveFavorites() {
         prefs.edit().putString("fav_packages", favoritePackages.joinToString(",")).apply()
-    }
-
-    private fun setupSwipeGestures() {
-        var startX = 0f
-        var startY = 0f
-        var isSwiping = false
-
-        middleBlockContainer.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = event.rawX
-                    startY = event.rawY
-                    isSwiping = false
-                    false // пропускаем клик дальше (для открытия навигатора)
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - startX
-                    val dy = event.rawY - startY
-                    if (!isOpen && dx > 80f && Math.abs(dx) > Math.abs(dy)) {
-                        isSwiping = true
-                        openPanel()
-                        true // поглощаем событие
-                    } else {
-                        false
-                    }
-                }
-                MotionEvent.ACTION_UP -> {
-                    isSwiping
-                }
-                else -> false
-            }
-        }
-
-        // Свайп по самой панели для закрытия
-        favoritesPanel.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = event.rawX
-                    startY = event.rawY
-                    false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - startX
-                    val dy = event.rawY - startY
-                    if (isOpen && dx < -80f && Math.abs(dx) > Math.abs(dy)) {
-                        closePanel()
-                        true
-                    } else {
-                        false
-                    }
-                }
-                else -> false
-            }
-        }
     }
 
     fun openPanel() {

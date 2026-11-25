@@ -47,9 +47,9 @@ class MediaNotificationListener : NotificationListenerService() {
         private const val KEY_LIKED_ID = "liked_icon_id"
         private const val KEY_UNLIKED_ID = "unliked_icon_id"
 
-        fun loadSavedLikeIds(context: Context) {
-            appContext = context.applicationContext
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        fun loadSavedLikeIds(ctx: Context) {
+            appContext = ctx.applicationContext
+            val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (prefs.contains(KEY_LIKED_ID)) {
                 likedIconId = prefs.getInt(KEY_LIKED_ID, -1).takeIf { it != -1 }
             }
