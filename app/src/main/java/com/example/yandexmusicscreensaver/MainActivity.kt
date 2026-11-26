@@ -152,8 +152,8 @@ class MainActivity : AppCompatActivity() {
         checkNotificationPermission()
         initLocationAndWeather()
 
-        appDrawerController = AppDrawerController(this, findViewById(R.id.rootLayout))
         favoriteController = FavoriteController(this, middleBlockContainer, favoritesPanel, favoritesRecyclerView)
+        appDrawerController = AppDrawerController(this, findViewById(R.id.rootLayout), favoriteController)
 
         loadSettings()
     }
@@ -750,7 +750,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(btnOverlay)
 
         AlertDialog.Builder(this)
-            .setTitle("Настройки Медиа Панели v.24")
+            .setTitle("Настройки Медиа Панели v.26")
             .setView(layout)
             .setPositiveButton("Сохранить") { _, _ ->
                 favoritesAutoHideMs = timeOptions[selectedTimeIdx]
@@ -1029,7 +1029,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun enableFullscreen() {
+    fun enableFullscreen() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.let { controller ->

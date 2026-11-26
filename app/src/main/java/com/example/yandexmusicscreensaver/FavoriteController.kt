@@ -1,5 +1,6 @@
 package com.example.yandexmusicscreensaver
 
+import android.widget.PopupMenu
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -28,6 +29,8 @@ class FavoriteController(
 ) {
     var isOpen = false
     private var autoHideMs = 0L
+    private var currentColumns = 2
+    private var currentIconSizePx = 0
     private val handler = Handler(Looper.getMainLooper())
     private var hideRunnable: Runnable? = null
 
@@ -42,7 +45,8 @@ class FavoriteController(
     init {
         // Настройка сетки избранного (2 колонки)
         favoritesRecyclerView.layoutManager = GridLayoutManager(context, 2)
-        // setupSwipeGestures()  <-- УДАЛИТЬ ИЛИ ЗАКОММЕНТИРОВАТЬ ЭТУ СТРОКУ
+        // v.25: грузим избранное сразу, чтобы App Drawer видел состояние
+        loadSavedFavorites()
     }
 
     fun setAutoHideTime(ms: Long) {
@@ -57,12 +61,27 @@ class FavoriteController(
     private fun saveFavorites() {
         prefs.edit().putString("fav_packages", favoritePackages.joinToString(",")).apply()
     }
+    fun isFavorite(pkg: String): Boolean = favoritePackages.contains(pkg)
+
+    fun addFavorite(pkg: String): Boolean {
+        if (favoritePackages.contains(pkg)) return true
+        if (favoritePackages.size >= 8) return false
+        favoritePackages.add(pkg)
+        saveFavorites()
+        if (isOpen) refreshGrid()
+        return true
+    }
+
+    fun removeFavorite(pkg: String) {
+        favoritePackages.remove(pkg)
+        saveFavorites()
+        if (isOpen) refreshGrid()
+    }
 
     fun openPanel() {
         if (isOpen) return
         isOpen = true
         loadSavedFavorites()
-        refreshGrid()
 
         favoritesPanel.visibility = View.VISIBLE
         favoritesPanel.animate()
@@ -70,9 +89,14 @@ class FavoriteController(
             .setDuration(250)
             .start()
 
+        // v.26: Ждем отрисовки панели, чтобы узнать реальные размеры
+        favoritesRecyclerView.post {
+            recalcGridParams()
+            refreshGrid()
+        }
+
         scheduleAutoHide()
     }
-
     fun closePanel() {
         if (!isOpen) return
         isOpen = false
@@ -85,7 +109,36 @@ class FavoriteController(
             .withEndAction { favoritesPanel.visibility = View.INVISIBLE }
             .start()
     }
+    private fun recalcGridParams() {
+        val w = favoritesRecyclerView.width - favoritesRecyclerView.paddingLeft - favoritesRecyclerView.paddingRight
+        val h = favoritesRecyclerView.height - favoritesRecyclerView.paddingTop - favoritesRecyclerView.paddingBottom
+        if (w <= 0 || h <= 0) return
 
+        var bestCols = 2
+        var bestIconSize = 0
+
+        // Перебираем от 2 до 4 колонок, ищем самый крупный размер иконки для 8 ячеек
+        for (cols in 2..4) {
+            val rows = (8 + cols - 1) / cols
+            val cellW = w / cols
+            val cellH = h / rows
+            // 0.65 - коэффициент, чтобы иконка не прилипала к краям
+            val iconSize = (minOf(cellW, cellH) * 0.65f).toInt()
+
+            if (iconSize > bestIconSize) {
+                bestIconSize = iconSize
+                bestCols = cols
+            }
+        }
+
+        if (bestCols != currentColumns || bestIconSize != currentIconSizePx) {
+            currentColumns = bestCols
+            currentIconSizePx = bestIconSize
+            favoritesRecyclerView.layoutManager = GridLayoutManager(context, currentColumns)
+            // Принудительно перерисовываем сетку, чтобы применились новые размеры
+            favoritesRecyclerView.adapter?.notifyDataSetChanged()
+        }
+    }
     private fun scheduleAutoHide() {
         cancelAutoHide()
         if (autoHideMs > 0L) {
@@ -121,6 +174,7 @@ class FavoriteController(
 
     private fun showAddAppDialog() {
         Toast.makeText(context, "Загрузка списка приложений...", Toast.LENGTH_SHORT).show()
+        cancelAutoHide() // v.26: Пауза таймера
 
         thread {
             if (allInstalledApps.isEmpty()) {
@@ -149,6 +203,12 @@ class FavoriteController(
                     .setView(dialogView)
                     .setNegativeButton("Отмена", null)
                     .create()
+
+// v.26: Возвращаем таймер и полный экран после закрытия диалога
+                dialog.setOnDismissListener {
+                    scheduleAutoHide()
+                    (context as? MainActivity)?.enableFullscreen()
+                }
 
                 listView.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -191,7 +251,29 @@ class FavoriteController(
             .setNegativeButton("Отмена", null)
             .show()
     }
+    private fun showFavPopupMenu(anchor: View, app: FavAppInfo) {
+        cancelAutoHide() // v.26: Пауза таймера, пока меню открыто
 
+        val popup = PopupMenu(context, anchor)
+        popup.menu.add(0, 1, 0, "Удалить из избранного")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> {
+                    removeFavorite(app.packageName)
+                    true
+                }
+                else -> false
+            }
+        }
+
+        // v.26: Возвращаем таймер и полный экран после закрытия
+        popup.setOnDismissListener {
+            scheduleAutoHide()
+            (context as? MainActivity)?.enableFullscreen()
+        }
+
+        popup.show()
+    }
     private inner class FavAdapter(private val apps: List<FavAppInfo>) : RecyclerView.Adapter<FavAdapter.ViewHolder>() {
 
         inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -204,11 +286,20 @@ class FavoriteController(
         }
 
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+            // v.26: Применяем динамический размер иконки
+            if (currentIconSizePx > 0) {
+                val params = holder.icon.layoutParams
+                params.width = currentIconSizePx
+                params.height = currentIconSizePx
+                holder.icon.layoutParams = params
+            }
+
             // Если это последняя ячейка и приложений меньше 8 — показываем кнопку "+"
             if (position == apps.size && apps.size < 8) {
                 holder.icon.setImageResource(android.R.drawable.ic_input_add)
                 holder.icon.setColorFilter(android.graphics.Color.WHITE)
                 holder.itemView.setOnClickListener { showAddAppDialog() }
+                holder.itemView.setOnLongClickListener(null) // Сбрасываем долгий тап для кнопки "+"
             } else {
                 val app = apps[position]
                 holder.icon.setImageDrawable(app.icon)
@@ -223,13 +314,12 @@ class FavoriteController(
                     }
                 }
 
-                holder.itemView.setOnLongClickListener {
-                    showRemoveDialog(app)
+                holder.itemView.setOnLongClickListener { v ->
+                    showFavPopupMenu(v, app)
                     true
                 }
             }
         }
-
         override fun getItemCount(): Int {
             return if (apps.size < 8) apps.size + 1 else apps.size
         }
