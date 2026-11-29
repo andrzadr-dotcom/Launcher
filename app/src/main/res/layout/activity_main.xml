@@ -12,6 +12,12 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
+    <com.example.yandexmusicscreensaver.SnowFallView
+        android:id="@+id/snowFallView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <ImageView
         android:id="@+id/bgBlurArt"
         android:layout_width="match_parent"
@@ -374,7 +380,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
         android:layout_margin="12dp"
-        android:text="v.30"
+        android:text="v.31"
         android:textColor="#40FFFFFF"
         android:textSize="14sp" />
 

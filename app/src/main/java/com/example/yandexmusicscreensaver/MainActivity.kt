@@ -63,6 +63,8 @@ import kotlin.math.min
 class MainActivity : AppCompatActivity() {
 
     private lateinit var shootingStarsView: ShootingStarsView
+
+    private lateinit var snowFallView: SnowFallView
     private lateinit var bgBlurArt: ImageView
     private lateinit var albumCard: CardView
     private lateinit var pauseDimOverlay: View
@@ -117,6 +119,8 @@ class MainActivity : AppCompatActivity() {
     private var waitingForBackgroundMusicReturn: Boolean = false
 
     private var favoritesAutoHideMs: Long = 0L // 0 = никогда
+
+    private var screensaverEffect: String = "stars" // stars / snow / none
 
     private val clockAndTimersRunnable = object : Runnable {
         override fun run() {
@@ -194,8 +198,7 @@ class MainActivity : AppCompatActivity() {
         if (hasFocus) {
             enableFullscreen()
             if (!MediaNotificationListener.isMusicActive) {
-                shootingStarsView.visibility = View.VISIBLE
-                shootingStarsView.start()
+                applyScreensaverEffect()
             }
 
             // Запрещаем системе Android перехватывать свайпы в левой панели
@@ -240,9 +243,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
         super.onBackPressed()
-    }    override fun onPause() {
+    }
+    override fun onPause() {
         super.onPause()
         shootingStarsView.stop()
+        snowFallView.stop()
 
         if (!waitingForBackgroundMusicReturn) {
             MediaNotificationListener.onDataChanged = null
@@ -262,11 +267,38 @@ class MainActivity : AppCompatActivity() {
     private fun loadSettings() {
         val prefs = getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
         favoritesAutoHideMs = prefs.getLong("fav_auto_hide_ms", 0L)
+        screensaverEffect = prefs.getString("screensaver_effect", "stars") ?: "stars"
         favoriteController.setAutoHideTime(favoritesAutoHideMs)
+    }
+    /**
+     * Включает ту заставку, что выбрана в настройках.
+     * Если играет музыка — наоборот, выключает всё.
+     */
+    private fun applyScreensaverEffect() {
+        if (MediaNotificationListener.isMusicActive) {
+            shootingStarsView.stop()
+            snowFallView.stop()
+            return
+        }
+        when (screensaverEffect) {
+            "snow" -> {
+                shootingStarsView.stop()
+                snowFallView.start()
+            }
+            "none" -> {
+                shootingStarsView.stop()
+                snowFallView.stop()
+            }
+            else -> {
+                snowFallView.stop()
+                shootingStarsView.start()
+            }
+        }
     }
 
     private fun initViews() {
         shootingStarsView = findViewById(R.id.shootingStarsView)
+        snowFallView = findViewById(R.id.snowFallView)
         bgBlurArt = findViewById(R.id.bgBlurArt)
         albumCard = findViewById(R.id.albumCard)
         pauseDimOverlay = findViewById(R.id.pauseDimOverlay)
@@ -498,7 +530,7 @@ class MainActivity : AppCompatActivity() {
 
         if (musicActive) {
             shootingStarsView.stop()
-            shootingStarsView.visibility = View.GONE
+            snowFallView.stop()
             bgBlurArt.visibility = View.VISIBLE
             albumCard.visibility = View.VISIBLE
             trackInfoContainer.visibility = View.VISIBLE
@@ -521,8 +553,7 @@ class MainActivity : AppCompatActivity() {
             spacerBetweenDateAndTrack.visibility = View.GONE
             pauseDimOverlay.visibility = View.GONE
 
-            shootingStarsView.visibility = View.VISIBLE
-            shootingStarsView.start()
+            applyScreensaverEffect()
         }
 
         val title = MediaNotificationListener.currentTitle
@@ -799,6 +830,43 @@ class MainActivity : AppCompatActivity() {
             setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
         }
 
+        var pendingEffect = screensaverEffect
+
+        val effectOptions = listOf(
+            "stars" to "Звёзды (падающие)",
+            "snow" to "Снег",
+            "none" to "Ничего (только часы)"
+        )
+        val effectRows = mutableListOf<Pair<String, TextView>>()
+
+        fun refreshEffectRows() {
+            effectRows.forEach { (key, tv) ->
+                val label = effectOptions.first { it.first == key }.second
+                val selected = pendingEffect == key
+                tv.text = (if (selected) "●  " else "○  ") + label
+                tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#99FFFFFF"))
+            }
+        }
+
+        personalPage.addView(TextView(this).apply {
+            text = "Заставка (когда музыка не играет)"
+            textSize = 14f
+            setTextColor(Color.parseColor("#66FFFFFF"))
+            setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
+        })
+
+        effectOptions.forEach { (key, label) ->
+            val tv = makeRow("○  $label", Color.parseColor("#99FFFFFF")) {
+                pendingEffect = key
+                refreshEffectRows()
+            }
+            effectRows.add(key to tv)
+            personalPage.addView(tv)
+        }
+        refreshEffectRows()
+
+        personalPage.addView(makeDivider())
+
         personalPage.addView(TextView(this).apply {
             text = "Скоро здесь появятся:"
             textSize = 15f
@@ -807,7 +875,6 @@ class MainActivity : AppCompatActivity() {
         })
 
         listOf(
-            "• Заставка: звёзды / снег / ничего",
             "• Выбор обоев (включая «Нет — чёрный фон»)",
             "• Прозрачность панели",
             "• Зеркальный режим для праворульной машины"
@@ -893,9 +960,14 @@ class MainActivity : AppCompatActivity() {
                 InAppDialog.DialogButton("Отмена") { },
                 InAppDialog.DialogButton("Сохранить") {
                     favoritesAutoHideMs = timeOptions[selectedTimeIdx]
+                    screensaverEffect = pendingEffect
                     favoriteController.setAutoHideTime(favoritesAutoHideMs)
                     getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
-                        .edit().putLong("fav_auto_hide_ms", favoritesAutoHideMs).apply()
+                        .edit()
+                        .putLong("fav_auto_hide_ms", favoritesAutoHideMs)
+                        .putString("screensaver_effect", screensaverEffect)
+                        .apply()
+                    applyScreensaverEffect()
                 }
             ),
             contentHeightPx = (root.height * 0.62f).toInt()
