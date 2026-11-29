@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -65,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shootingStarsView: ShootingStarsView
 
     private lateinit var snowFallView: SnowFallView
+    private lateinit var wallpaperView: ImageView
     private lateinit var bgBlurArt: ImageView
     private lateinit var albumCard: CardView
     private lateinit var pauseDimOverlay: View
@@ -121,6 +123,10 @@ class MainActivity : AppCompatActivity() {
     private var favoritesAutoHideMs: Long = 0L // 0 = никогда
 
     private var screensaverEffect: String = "stars" // stars / snow / none
+    private var wallpaperUri: String = ""
+    private var wallpaperBitmap: Bitmap? = null
+    private var wallpaperLoadedFor: String = ""
+    private val reqPickWallpaper = 202
 
     private val clockAndTimersRunnable = object : Runnable {
         override fun run() {
@@ -199,6 +205,7 @@ class MainActivity : AppCompatActivity() {
             enableFullscreen()
             if (!MediaNotificationListener.isMusicActive) {
                 applyScreensaverEffect()
+                applyWallpaper()
             }
 
             // Запрещаем системе Android перехватывать свайпы в левой панели
@@ -268,7 +275,9 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
         favoritesAutoHideMs = prefs.getLong("fav_auto_hide_ms", 0L)
         screensaverEffect = prefs.getString("screensaver_effect", "stars") ?: "stars"
+        wallpaperUri = prefs.getString("wallpaper_uri", "") ?: ""
         favoriteController.setAutoHideTime(favoritesAutoHideMs)
+        applyWallpaper()
     }
     /**
      * Включает ту заставку, что выбрана в настройках.
@@ -295,10 +304,93 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    /**
+     * Показывает или прячет обои.
+     * Прячем, когда играет музыка (там своя размытая обложка).
+     */
+    private fun applyWallpaper() {
+        if (MediaNotificationListener.isMusicActive) {
+            wallpaperView.visibility = View.GONE
+            return
+        }
+        if (wallpaperUri.isEmpty()) {
+            wallpaperView.setImageDrawable(null)
+            wallpaperView.visibility = View.GONE
+            return
+        }
+        if (wallpaperBitmap != null && wallpaperLoadedFor == wallpaperUri) {
+            wallpaperView.setImageBitmap(wallpaperBitmap)
+            wallpaperView.visibility = View.VISIBLE
+            return
+        }
+        val target = wallpaperUri
+        thread {
+            val bmp = loadScaledWallpaper(target)
+            runOnUiThread {
+                if (wallpaperUri != target) return@runOnUiThread
+                wallpaperBitmap = bmp
+                wallpaperLoadedFor = if (bmp != null) target else ""
+                if (bmp != null && !MediaNotificationListener.isMusicActive) {
+                    wallpaperView.setImageBitmap(bmp)
+                    wallpaperView.visibility = View.VISIBLE
+                } else {
+                    wallpaperView.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    /**
+     * Загружает картинку обоев в уменьшенном размере,
+     * чтобы не съедать память на фото из галереи.
+     */
+    private fun loadScaledWallpaper(uriStr: String): Bitmap? {
+        return try {
+            val uri = Uri.parse(uriStr)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            val reqW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+            val reqH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= reqW &&
+                bounds.outHeight / (sample * 2) >= reqH
+            ) {
+                sample *= 2
+            }
+
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun pickWallpaper() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+            }
+            startActivityForResult(intent, reqPickWallpaper)
+        } catch (_: Exception) {
+            Toast.makeText(this, "На этом устройстве нет выбора файлов", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private fun initViews() {
         shootingStarsView = findViewById(R.id.shootingStarsView)
         snowFallView = findViewById(R.id.snowFallView)
+        wallpaperView = findViewById(R.id.wallpaperView)
         bgBlurArt = findViewById(R.id.bgBlurArt)
         albumCard = findViewById(R.id.albumCard)
         pauseDimOverlay = findViewById(R.id.pauseDimOverlay)
@@ -531,6 +623,7 @@ class MainActivity : AppCompatActivity() {
         if (musicActive) {
             shootingStarsView.stop()
             snowFallView.stop()
+            wallpaperView.visibility = View.GONE
             bgBlurArt.visibility = View.VISIBLE
             albumCard.visibility = View.VISIBLE
             trackInfoContainer.visibility = View.VISIBLE
@@ -554,6 +647,7 @@ class MainActivity : AppCompatActivity() {
             pauseDimOverlay.visibility = View.GONE
 
             applyScreensaverEffect()
+            applyWallpaper()
         }
 
         val title = MediaNotificationListener.currentTitle
@@ -868,6 +962,49 @@ class MainActivity : AppCompatActivity() {
         personalPage.addView(makeDivider())
 
         personalPage.addView(TextView(this).apply {
+            text = "Обои (когда музыка не играет)"
+            textSize = 14f
+            setTextColor(Color.parseColor("#66FFFFFF"))
+            setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
+        })
+
+        val tvWallpaperStatus = TextView(this).apply {
+            textSize = 15f
+            setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
+        }
+
+        fun refreshWallpaperStatus() {
+            if (wallpaperUri.isEmpty()) {
+                tvWallpaperStatus.text = "Сейчас: чёрный фон"
+                tvWallpaperStatus.setTextColor(Color.parseColor("#99FFFFFF"))
+            } else {
+                tvWallpaperStatus.text = "Сейчас: обои выбраны"
+                tvWallpaperStatus.setTextColor(Color.parseColor("#4CAF50"))
+            }
+        }
+        refreshWallpaperStatus()
+        personalPage.addView(tvWallpaperStatus)
+
+        personalPage.addView(makeRow("🖼 Выбрать обои из галереи", Color.WHITE) {
+            dialog.dismiss()
+            pickWallpaper()
+        })
+
+        personalPage.addView(makeRow("⬛ Нет — чёрный фон", Color.parseColor("#CCFFFFFF")) {
+            wallpaperUri = ""
+            wallpaperBitmap = null
+            wallpaperLoadedFor = ""
+            wallpaperView.setImageDrawable(null)
+            wallpaperView.visibility = View.GONE
+            getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
+                .edit().remove("wallpaper_uri").apply()
+            refreshWallpaperStatus()
+            Toast.makeText(this@MainActivity, "Обои отключены", Toast.LENGTH_SHORT).show()
+        })
+
+        personalPage.addView(makeDivider())
+
+        personalPage.addView(TextView(this).apply {
             text = "Скоро здесь появятся:"
             textSize = 15f
             setTextColor(Color.parseColor("#99FFFFFF"))
@@ -875,7 +1012,6 @@ class MainActivity : AppCompatActivity() {
         })
 
         listOf(
-            "• Выбор обоев (включая «Нет — чёрный фон»)",
             "• Прозрачность панели",
             "• Зеркальный режим для праворульной машины"
         ).forEach { line ->
@@ -1110,6 +1246,25 @@ class MainActivity : AppCompatActivity() {
                 fetchWeatherIfNeeded(bestLoc.latitude, bestLoc.longitude)
             }
         } catch (_: Exception) {
+        }
+    }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == reqPickWallpaper && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            wallpaperUri = uri.toString()
+            wallpaperBitmap = null
+            wallpaperLoadedFor = ""
+            getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
+                .edit().putString("wallpaper_uri", wallpaperUri).apply()
+            applyWallpaper()
+            Toast.makeText(this, "Обои установлены", Toast.LENGTH_SHORT).show()
         }
     }
 
