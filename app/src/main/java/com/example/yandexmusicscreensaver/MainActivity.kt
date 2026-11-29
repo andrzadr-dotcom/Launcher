@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.location.Location
 import android.location.LocationListener
@@ -535,8 +536,10 @@ class MainActivity : AppCompatActivity() {
         if (art != null && art != lastBitmap) {
             lastBitmap = art
             if (waitingForNewArtAfterSwipe) {
+                // Обложку ставим мгновенно — её в этот момент вдвигает свайп-анимация
                 albumArt.setImageBitmap(art)
-                bgBlurArt.setImageBitmap(art)
+                // Фон меняем плавно, как при переключении с руля
+                setImageWithCrossfade(bgBlurArt, art)
                 revealNewCardAfterSwipe()
             } else {
                 setImageWithCrossfade(albumArt, art)
@@ -683,41 +686,34 @@ class MainActivity : AppCompatActivity() {
         val root = findViewById<FrameLayout>(R.id.rootLayout)
         val dialog = InAppDialog(this, root)
 
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        fun addRow(text: String, color: Int, action: () -> Unit) {
-            val tv = TextView(this).apply {
+        fun makeRow(text: String, color: Int, size: Float = 17f, action: () -> Unit): TextView {
+            return TextView(this).apply {
                 this.text = text
-                textSize = 17f
+                textSize = size
                 setTextColor(color)
-                setPadding(dpToPx(2), dpToPx(12), dpToPx(2), dpToPx(12))
+                setPadding(dpToPx(4), dpToPx(12), dpToPx(4), dpToPx(12))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { action() }
             }
-            content.addView(tv)
         }
 
-        addRow("🚀 Сделать Медиа Панель лаунчером", Color.WHITE) {
-            try {
-                val intent = Intent(Intent.ACTION_MAIN).apply {
-                    addCategory(Intent.CATEGORY_HOME)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                startActivity(intent)
-            } catch (_: Exception) {
-                Toast.makeText(this@MainActivity, "Не удалось открыть выбор лаунчера", Toast.LENGTH_SHORT).show()
+        fun makeDivider(): View = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(1)
+            ).apply {
+                topMargin = dpToPx(18)
+                bottomMargin = dpToPx(6)
             }
+            setBackgroundColor(Color.parseColor("#22FFFFFF"))
         }
 
-        addRow("⚠️ Сбросить лаунчер по умолчанию", Color.parseColor("#FF9800")) {
-            try {
-                startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-            } catch (_: Exception) {
-                Toast.makeText(this@MainActivity, "Откройте Настройки -> Приложения -> Лаунчер", Toast.LENGTH_LONG).show()
-            }
+        fun makeScroll(): ScrollView = ScrollView(this).apply { isFillViewport = true }
+
+        // ================= ВКЛАДКА «ОСНОВНЫЕ» =================
+        val mainPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
         }
 
         val timeOptions = arrayOf(0L, 3000L, 5000L, 10000L)
@@ -727,7 +723,7 @@ class MainActivity : AppCompatActivity() {
         val tvFavHide = TextView(this).apply {
             textSize = 17f
             setTextColor(Color.WHITE)
-            setPadding(dpToPx(2), dpToPx(12), dpToPx(2), dpToPx(12))
+            setPadding(dpToPx(4), dpToPx(12), dpToPx(4), dpToPx(12))
             isClickable = true
             isFocusable = true
             text = "⏱ Автоскрытие избранного: ${timeLabels[selectedTimeIdx]} (нажмите для смены)"
@@ -736,10 +732,10 @@ class MainActivity : AppCompatActivity() {
                 text = "⏱ Автоскрытие избранного: ${timeLabels[selectedTimeIdx]} (нажмите для смены)"
             }
         }
-        content.addView(tvFavHide)
+        mainPage.addView(tvFavHide)
 
         val hasUsage = hasUsageStatsPermission()
-        addRow(
+        mainPage.addView(makeRow(
             if (hasUsage) "✓ Доступ к проверке окон выдан" else "⚠ Выдать разрешение на проверку окон",
             if (hasUsage) Color.parseColor("#4CAF50") else Color.parseColor("#FF9800")
         ) {
@@ -747,10 +743,10 @@ class MainActivity : AppCompatActivity() {
             try {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             } catch (_: Exception) {}
-        }
+        })
 
         val hasOverlay = Settings.canDrawOverlays(this)
-        addRow(
+        mainPage.addView(makeRow(
             if (hasOverlay) "✓ Разрешение «Поверх других» выдано" else "⚠ Разрешить поверх других приложений",
             if (hasOverlay) Color.parseColor("#4CAF50") else Color.parseColor("#FF9800")
         ) {
@@ -765,20 +761,134 @@ class MainActivity : AppCompatActivity() {
                     )
                 } catch (_: Exception) {}
             }
+        })
+
+        // Служебный блок — внизу, приглушённый
+        mainPage.addView(makeDivider())
+
+        mainPage.addView(TextView(this).apply {
+            text = "Служебное"
+            textSize = 13f
+            setTextColor(Color.parseColor("#66FFFFFF"))
+            setPadding(dpToPx(4), dpToPx(2), dpToPx(4), dpToPx(2))
+        })
+
+        mainPage.addView(makeRow("🚀 Сделать Медиа Панель лаунчером", Color.parseColor("#99FFFFFF"), 15f) {
+            try {
+                val intent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Не удалось открыть выбор лаунчера", Toast.LENGTH_SHORT).show()
+            }
+        })
+
+        mainPage.addView(makeRow("⚠️ Сбросить лаунчер по умолчанию", Color.parseColor("#99FFFFFF"), 15f) {
+            try {
+                startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Откройте Настройки -> Приложения -> Лаунчер", Toast.LENGTH_LONG).show()
+            }
+        })
+
+        // ================= ВКЛАДКА «ПЕРСОНАЛИЗАЦИЯ» =================
+        val personalPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
         }
 
-        val scroll = ScrollView(this).apply { isFillViewport = true }
-        scroll.addView(
-            content,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
+        personalPage.addView(TextView(this).apply {
+            text = "Скоро здесь появятся:"
+            textSize = 15f
+            setTextColor(Color.parseColor("#99FFFFFF"))
+            setPadding(dpToPx(4), dpToPx(8), dpToPx(4), dpToPx(8))
+        })
+
+        listOf(
+            "• Заставка: звёзды / снег / ничего",
+            "• Выбор обоев (включая «Нет — чёрный фон»)",
+            "• Прозрачность панели",
+            "• Зеркальный режим для праворульной машины"
+        ).forEach { line ->
+            personalPage.addView(TextView(this).apply {
+                text = line
+                textSize = 15f
+                setTextColor(Color.parseColor("#66FFFFFF"))
+                setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
+            })
+        }
+
+        // ================= КАРКАС С ВКЛАДКАМИ =================
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val tabMain = TextView(this).apply {
+            text = "Основные"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setPadding(dpToPx(20), dpToPx(10), dpToPx(20), dpToPx(10))
+            isClickable = true
+            isFocusable = true
+        }
+
+        val tabPersonal = TextView(this).apply {
+            text = "Персонализация"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setPadding(dpToPx(20), dpToPx(10), dpToPx(20), dpToPx(10))
+            isClickable = true
+            isFocusable = true
+        }
+
+        val tabRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dpToPx(10))
+        }
+
+        val scroll = makeScroll()
+
+        fun activeTabBg(): GradientDrawable = GradientDrawable().apply {
+            cornerRadius = dpToPx(12).toFloat()
+            setColor(Color.parseColor("#33FFFFFF"))
+        }
+
+        fun selectTab(isMain: Boolean) {
+            tabMain.setTextColor(if (isMain) Color.WHITE else Color.parseColor("#80FFFFFF"))
+            tabPersonal.setTextColor(if (isMain) Color.parseColor("#80FFFFFF") else Color.WHITE)
+            tabMain.background = if (isMain) activeTabBg() else null
+            tabPersonal.background = if (isMain) null else activeTabBg()
+
+            scroll.removeAllViews()
+            scroll.addView(if (isMain) mainPage else personalPage)
+        }
+
+        tabMain.setOnClickListener { selectTab(true) }
+        tabPersonal.setOnClickListener { selectTab(false) }
+
+        tabRow.addView(tabMain)
+        tabRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dpToPx(8), dpToPx(1))
+        })
+        tabRow.addView(tabPersonal)
+
+        content.addView(
+            tabRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
+        content.addView(
+            scroll,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        selectTab(true)
 
         dialog.show(
             title = "Настройки Медиа Панели",
-            content = scroll,
+            content = content,
             buttons = listOf(
                 InAppDialog.DialogButton("Отмена") { },
                 InAppDialog.DialogButton("Сохранить") {
