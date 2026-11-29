@@ -14,21 +14,12 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="16dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_centerVertical="true"
-            android:text="Все приложения"
-            android:textColor="#FFFFFF"
-            android:textSize="32sp"
-            android:fontFamily="sans-serif-bold" />
-
-        <!-- Кнопка закрытия (крестик) -->
+        <!-- Кнопка закрытия (крестик) — теперь слева -->
         <ImageButton
             android:id="@+id/btnCloseDrawer"
             android:layout_width="56dp"
             android:layout_height="56dp"
-            android:layout_alignParentEnd="true"
+            android:layout_alignParentStart="true"
             android:layout_centerVertical="true"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_menu_close_clear_cancel"
@@ -36,8 +27,19 @@
             android:padding="12dp"
             app:tint="#FFFFFF"
             xmlns:app="http://schemas.android.com/apk/res-auto" />
-    </RelativeLayout>
 
+        <!-- Заголовок — теперь справа -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true"
+            android:layout_centerVertical="true"
+            android:text="Все приложения"
+            android:textColor="#FFFFFF"
+            android:textSize="32sp"
+            android:fontFamily="sans-serif-bold" />
+
+    </RelativeLayout>
     <!-- Сетка приложений -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/appsRecyclerView"

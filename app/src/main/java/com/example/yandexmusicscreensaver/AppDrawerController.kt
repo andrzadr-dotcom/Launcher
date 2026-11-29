@@ -1,9 +1,9 @@
 package com.example.yandexmusicscreensaver
 
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import android.widget.PopupMenu
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
@@ -27,6 +27,7 @@ class AppDrawerController(
 ) {
     private val context get() = ctx
     private var drawerView: View? = null
+    private val inAppMenu by lazy { InAppMenu(context, rootLayout) }
     var isOpen = false
 
     data class AppInfo(
@@ -62,70 +63,70 @@ class AppDrawerController(
         loadAppsAsync(recyclerView)
 
     }
+    fun refreshApps() {
+        if (!isOpen) return
+        val recyclerView = drawerView?.findViewById<RecyclerView>(R.id.appsRecyclerView) ?: return
+        loadAppsAsync(recyclerView)
+    }
     private fun showAppPopupMenu(anchor: View, app: AppInfo) {
-        val popup = PopupMenu(context, anchor)
         val inFav = favoriteController.isFavorite(app.packageName)
+        val items = mutableListOf<InAppMenu.MenuItem>()
 
         if (inFav) {
-            popup.menu.add(0, 1, 0, "Удалить из избранного")
+            items.add(InAppMenu.MenuItem("Удалить из избранного") {
+                favoriteController.removeFavorite(app.packageName)
+                Toast.makeText(context, "Удалено из избранного", Toast.LENGTH_SHORT).show()
+            })
         } else {
-            popup.menu.add(0, 2, 0, "Добавить в избранное")
+            items.add(InAppMenu.MenuItem("Добавить в избранное") {
+                val ok = favoriteController.addFavorite(app.packageName)
+                if (!ok) {
+                    Toast.makeText(context, "Максимум 8 приложений", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Добавлено в избранное", Toast.LENGTH_SHORT).show()
+                }
+            })
         }
-        popup.menu.add(0, 3, 1, "Удалить приложение")
 
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> {
-                    favoriteController.removeFavorite(app.packageName)
-                    Toast.makeText(context, "Удалено из избранного", Toast.LENGTH_SHORT).show()
-                    true
-                }
-                2 -> {
-                    val ok = favoriteController.addFavorite(app.packageName)
-                    if (!ok) {
-                        Toast.makeText(context, "Максимум 8 приложений", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, "Добавлено в избранное", Toast.LENGTH_SHORT).show()
-                    }
-                    true
-                }
-                3 -> {
-                    // v.26: Умное удаление с проверками
-                    try {
-                        val appInfo = context.packageManager.getApplicationInfo(app.packageName, 0)
-                        if ((appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0) {
-                            Toast.makeText(context, "Системное приложение — удалить нельзя", Toast.LENGTH_SHORT).show()
-                            return@setOnMenuItemClickListener true
-                        }
+        items.add(InAppMenu.MenuItem("Удалить приложение", destructive = true) {
+            uninstallApp(app.packageName)
+        })
 
-                        val uri = Uri.fromParts("package", app.packageName, null)
-                        val intent = Intent(Intent.ACTION_DELETE, uri)
-
-                        if (intent.resolveActivity(context.packageManager) != null) {
-                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
-                        } else {
-                            // Резервный вариант — открываем системные настройки приложения
-                            val fallbackIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)
-                            fallbackIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(fallbackIntent)
-                            Toast.makeText(context, "Открыты настройки приложения", Toast.LENGTH_SHORT).show()
-                        }
-                    } catch (e: Exception) {
-                        Toast.makeText(context, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
-                    }
-                    true
-                }
-                else -> false
+        inAppMenu.show(anchor, items)
+    }
+    private fun uninstallApp(packageName: String) {
+        try {
+            val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+            if ((appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0) {
+                Toast.makeText(context, "Системное приложение — удалить нельзя", Toast.LENGTH_SHORT).show()
+                return
             }
-        }
 
-        // v.26: Возвращаем полноэкранный режим и убираем системный бар после закрытия меню
-        popup.setOnDismissListener {
-            (context as? MainActivity)?.enableFullscreen()
-        }
+            val uri = Uri.fromParts("package", packageName, null)
+            val uninstallIntent = Intent(Intent.ACTION_UNINSTALL_PACKAGE, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val deleteIntent = Intent(Intent.ACTION_DELETE, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val fallbackIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
 
-        popup.show()
+            when {
+                uninstallIntent.resolveActivity(context.packageManager) != null ->
+                    context.startActivity(uninstallIntent)
+                deleteIntent.resolveActivity(context.packageManager) != null ->
+                    context.startActivity(deleteIntent)
+                else ->
+                    context.startActivity(fallbackIntent)
+            }
+        } catch (e: PackageManager.NameNotFoundException) {
+            Toast.makeText(context, "Приложение уже удалено", Toast.LENGTH_SHORT).show()
+            refreshApps()
+        } catch (e: Exception) {
+            Toast.makeText(context, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
     fun hide() {
         if (!isOpen) return

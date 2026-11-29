@@ -35,6 +35,11 @@ class FavoriteController(
     private var hideRunnable: Runnable? = null
 
     private val prefs by lazy { context.getSharedPreferences("favorites_prefs", Context.MODE_PRIVATE) }
+    private val rootContainer: FrameLayout? by lazy {
+        (context as? android.app.Activity)?.findViewById<FrameLayout>(R.id.rootLayout)
+    }
+    private val inAppMenu: InAppMenu? by lazy { rootContainer?.let { InAppMenu(context, it) } }
+    private val inAppDialog: InAppDialog? by lazy { rootContainer?.let { InAppDialog(context, it) } }
     private var favoritePackages = mutableListOf<String>()
 
     // Кэш всех приложений, чтобы не грузить каждый раз при открытии диалога
@@ -174,11 +179,13 @@ class FavoriteController(
 
     private fun showAddAppDialog() {
         Toast.makeText(context, "Загрузка списка приложений...", Toast.LENGTH_SHORT).show()
-        cancelAutoHide() // v.26: Пауза таймера
+        cancelAutoHide() // пауза таймера, пока открыт диалог
 
         thread {
             if (allInstalledApps.isEmpty()) {
-                val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+                val intent = Intent(Intent.ACTION_MAIN, null).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                }
                 val resolveInfos = context.packageManager.queryIntentActivities(intent, 0)
                 allInstalledApps = resolveInfos.map {
                     AppDrawerController.AppInfo(
@@ -190,36 +197,29 @@ class FavoriteController(
             }
 
             (context as? MainActivity)?.runOnUiThread {
-                val dialogView = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(32, 32, 32, 32)
-                }
-                val listView = RecyclerView(context)
-                listView.layoutManager = GridLayoutManager(context, 4)
-                dialogView.addView(listView)
+                val root = rootContainer ?: return@runOnUiThread
+                val dialog = inAppDialog ?: return@runOnUiThread
 
-                val dialog = AlertDialog.Builder(context)
-                    .setTitle("Добавить в избранное")
-                    .setView(dialogView)
-                    .setNegativeButton("Отмена", null)
-                    .create()
-
-// v.26: Возвращаем таймер и полный экран после закрытия диалога
-                dialog.setOnDismissListener {
-                    scheduleAutoHide()
-                    (context as? MainActivity)?.enableFullscreen()
+                val columns = if (context.resources.configuration.screenWidthDp >= 800) 6 else 4
+                val listView = RecyclerView(context).apply {
+                    layoutManager = GridLayoutManager(context, columns)
+                    setPadding(0, 0, 0, 8)
+                    clipToPadding = false
                 }
 
                 listView.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-                        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false)
+                        val v = LayoutInflater.from(parent.context)
+                            .inflate(R.layout.item_app, parent, false)
                         return object : RecyclerView.ViewHolder(v) {}
                     }
+
                     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                         val app = allInstalledApps[position]
                         holder.itemView.findViewById<ImageView>(R.id.appIcon).setImageDrawable(app.icon)
                         holder.itemView.findViewById<TextView>(R.id.appName).text = app.label
                         holder.itemView.setOnClickListener {
+                            dialog.dismiss()
                             if (!favoritePackages.contains(app.packageName)) {
                                 if (favoritePackages.size < 8) {
                                     favoritePackages.add(app.packageName)
@@ -229,16 +229,24 @@ class FavoriteController(
                                     Toast.makeText(context, "Максимум 8 приложений", Toast.LENGTH_SHORT).show()
                                 }
                             }
-                            dialog.dismiss()
                         }
                     }
+
                     override fun getItemCount() = allInstalledApps.size
                 }
-                dialog.show()
+
+                dialog.show(
+                    title = "Добавить в избранное",
+                    content = listView,
+                    buttons = listOf(InAppDialog.DialogButton("Отмена") { }),
+                    contentHeightPx = (root.height * 0.62f).toInt()
+                ) {
+                    // Диалог закрылся — возвращаем таймер автоскрытия
+                    scheduleAutoHide()
+                }
             }
         }
     }
-
     private fun showRemoveDialog(app: FavAppInfo) {
         AlertDialog.Builder(context)
             .setTitle("Избранное")
@@ -252,27 +260,18 @@ class FavoriteController(
             .show()
     }
     private fun showFavPopupMenu(anchor: View, app: FavAppInfo) {
-        cancelAutoHide() // v.26: Пауза таймера, пока меню открыто
+        cancelAutoHide() // v.26: пауза таймера, пока меню открыто
 
-        val popup = PopupMenu(context, anchor)
-        popup.menu.add(0, 1, 0, "Удалить из избранного")
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> {
-                    removeFavorite(app.packageName)
-                    true
-                }
-                else -> false
+        val items = listOf(
+            InAppMenu.MenuItem("Удалить из избранного") {
+                removeFavorite(app.packageName)
             }
-        }
+        )
 
-        // v.26: Возвращаем таймер и полный экран после закрытия
-        popup.setOnDismissListener {
+        inAppMenu?.show(anchor, items) {
+            // Меню закрылось — возвращаем таймер автоскрытия
             scheduleAutoHide()
-            (context as? MainActivity)?.enableFullscreen()
         }
-
-        popup.show()
     }
     private inner class FavAdapter(private val apps: List<FavAppInfo>) : RecyclerView.Adapter<FavAdapter.ViewHolder>() {
 

@@ -39,6 +39,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -158,6 +159,11 @@ class MainActivity : AppCompatActivity() {
         loadSettings()
     }
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        // Пока открыто наше меню — не обрабатываем свайпы Избранного
+        if (InAppMenu.isAnyShowing || InAppDialog.isAnyShowing) {
+            return super.dispatchTouchEvent(ev)
+        }
+
         ev?.let { event ->
             val screenWidth = resources.displayMetrics.widthPixels
             when (event.actionMasked) {
@@ -182,7 +188,6 @@ class MainActivity : AppCompatActivity() {
         }
         return super.dispatchTouchEvent(ev)
     }
-
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
@@ -212,12 +217,29 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(clockAndTimersRunnable)
         handler.post(clockAndTimersRunnable)
 
+        // Обновляем список приложений, если App Drawer открыт (например, после удаления приложения)
+        if (appDrawerController.isOpen) {
+            appDrawerController.refreshApps()
+        }
+
         MediaNotificationListener.onDataChanged = {
             runOnUiThread { updateMediaAndNavUI() }
         }
         updateMediaAndNavUI()
     }
-    override fun onPause() {
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        // Сначала закрываем наше окно, потом меню, и только потом выходим
+        if (InAppDialog.isAnyShowing) {
+            InAppDialog.dismissCurrent()
+            return
+        }
+        if (InAppMenu.isAnyShowing) {
+            InAppMenu.dismissCurrent()
+            return
+        }
+        super.onBackPressed()
+    }    override fun onPause() {
         super.onPause()
         shootingStarsView.stop()
 
@@ -658,110 +680,117 @@ class MainActivity : AppCompatActivity() {
     private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
     private fun showSettingsDialog() {
-        val layout = LinearLayout(this).apply {
+        val root = findViewById<FrameLayout>(R.id.rootLayout)
+        val dialog = InAppDialog(this, root)
+
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpToPx(24), dpToPx(16), dpToPx(24), dpToPx(8))
         }
 
-        val btnLauncher = TextView(this).apply {
-            text = "🚀 Сделать Медиа Панель лаунчером"
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            setPadding(0, dpToPx(12), 0, dpToPx(12))
-            setOnClickListener {
-                try {
-                    val intent = Intent(Intent.ACTION_MAIN).apply {
-                        addCategory(Intent.CATEGORY_HOME)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
-                    startActivity(intent)
-                } catch (_: Exception) {
-                    Toast.makeText(this@MainActivity, "Не удалось открыть выбор лаунчера", Toast.LENGTH_SHORT).show()
+        fun addRow(text: String, color: Int, action: () -> Unit) {
+            val tv = TextView(this).apply {
+                this.text = text
+                textSize = 17f
+                setTextColor(color)
+                setPadding(dpToPx(2), dpToPx(12), dpToPx(2), dpToPx(12))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }
+            content.addView(tv)
+        }
+
+        addRow("🚀 Сделать Медиа Панель лаунчером", Color.WHITE) {
+            try {
+                val intent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
+                startActivity(intent)
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Не удалось открыть выбор лаунчера", Toast.LENGTH_SHORT).show()
             }
         }
-        layout.addView(btnLauncher)
 
-        val btnResetLauncher = TextView(this).apply {
-            text = "⚠️ Сбросить лаунчер по умолчанию"
-            textSize = 16f
-            setTextColor(Color.parseColor("#FF9800"))
-            setPadding(0, dpToPx(8), 0, dpToPx(16))
-            setOnClickListener {
-                try {
-                    startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-                } catch (_: Exception) {
-                    Toast.makeText(this@MainActivity, "Откройте Настройки -> Приложения -> Лаунчер", Toast.LENGTH_LONG).show()
-                }
+        addRow("⚠️ Сбросить лаунчер по умолчанию", Color.parseColor("#FF9800")) {
+            try {
+                startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Откройте Настройки -> Приложения -> Лаунчер", Toast.LENGTH_LONG).show()
             }
         }
-        layout.addView(btnResetLauncher)
 
-        // v.24: Настройка автоскрытия избранного
         val timeOptions = arrayOf(0L, 3000L, 5000L, 10000L)
         val timeLabels = arrayOf("Никогда", "3 сек", "5 сек", "10 сек")
         var selectedTimeIdx = timeOptions.indexOf(favoritesAutoHideMs).coerceAtLeast(0)
 
-        val btnFavHide = TextView(this).apply {
-            text = "⏱ Автоскрытие избранного: ${timeLabels[selectedTimeIdx]} (нажмите для смены)"
-            textSize = 15f
+        val tvFavHide = TextView(this).apply {
+            textSize = 17f
             setTextColor(Color.WHITE)
-            setPadding(0, dpToPx(8), 0, dpToPx(8))
+            setPadding(dpToPx(2), dpToPx(12), dpToPx(2), dpToPx(12))
+            isClickable = true
+            isFocusable = true
+            text = "⏱ Автоскрытие избранного: ${timeLabels[selectedTimeIdx]} (нажмите для смены)"
             setOnClickListener {
                 selectedTimeIdx = (selectedTimeIdx + 1) % timeOptions.size
                 text = "⏱ Автоскрытие избранного: ${timeLabels[selectedTimeIdx]} (нажмите для смены)"
             }
         }
-        layout.addView(btnFavHide)
+        content.addView(tvFavHide)
 
-        val btnPerm = TextView(this).apply {
-            text = if (hasUsageStatsPermission()) {
-                "✓ Доступ к проверке окон выдан"
-            } else {
-                "⚠ Выдать разрешение на проверку окон"
-            }
-            textSize = 15f
-            setTextColor(if (hasUsageStatsPermission()) Color.parseColor("#4CAF50") else Color.parseColor("#FF9800"))
-            setPadding(0, dpToPx(8), 0, dpToPx(8))
-            setOnClickListener {
+        val hasUsage = hasUsageStatsPermission()
+        addRow(
+            if (hasUsage) "✓ Доступ к проверке окон выдан" else "⚠ Выдать разрешение на проверку окон",
+            if (hasUsage) Color.parseColor("#4CAF50") else Color.parseColor("#FF9800")
+        ) {
+            dialog.dismiss()
+            try {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            } catch (_: Exception) {}
+        }
+
+        val hasOverlay = Settings.canDrawOverlays(this)
+        addRow(
+            if (hasOverlay) "✓ Разрешение «Поверх других» выдано" else "⚠ Разрешить поверх других приложений",
+            if (hasOverlay) Color.parseColor("#4CAF50") else Color.parseColor("#FF9800")
+        ) {
+            if (!Settings.canDrawOverlays(this@MainActivity)) {
+                try {
+                    dialog.dismiss()
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (_: Exception) {}
             }
         }
-        layout.addView(btnPerm)
 
-        val btnOverlay = TextView(this).apply {
-            val hasOverlay = Settings.canDrawOverlays(this@MainActivity)
-            text = if (hasOverlay) {
-                "✓ Разрешение «Поверх других» выдано"
-            } else {
-                "⚠ Разрешить поверх других приложений"
-            }
-            textSize = 15f
-            setTextColor(if (hasOverlay) Color.parseColor("#4CAF50") else Color.parseColor("#FF9800"))
-            setPadding(0, dpToPx(8), 0, dpToPx(16))
-            setOnClickListener {
-                if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    try {
-                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                    } catch (_: Exception) {}
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        scroll.addView(
+            content,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        dialog.show(
+            title = "Настройки Медиа Панели",
+            content = scroll,
+            buttons = listOf(
+                InAppDialog.DialogButton("Отмена") { },
+                InAppDialog.DialogButton("Сохранить") {
+                    favoritesAutoHideMs = timeOptions[selectedTimeIdx]
+                    favoriteController.setAutoHideTime(favoritesAutoHideMs)
+                    getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
+                        .edit().putLong("fav_auto_hide_ms", favoritesAutoHideMs).apply()
                 }
-            }
-        }
-        layout.addView(btnOverlay)
-
-        AlertDialog.Builder(this)
-            .setTitle("Настройки Медиа Панели v.26")
-            .setView(layout)
-            .setPositiveButton("Сохранить") { _, _ ->
-                favoritesAutoHideMs = timeOptions[selectedTimeIdx]
-                favoriteController.setAutoHideTime(favoritesAutoHideMs)
-                getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
-                    .edit().putLong("fav_auto_hide_ms", favoritesAutoHideMs).apply()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+            ),
+            contentHeightPx = (root.height * 0.62f).toInt()
+        )
     }
-
     private fun hasUsageStatsPermission(): Boolean {
         val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
