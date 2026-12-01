@@ -127,6 +127,20 @@ class MainActivity : AppCompatActivity() {
     private var wallpaperBitmap: Bitmap? = null
     private var wallpaperLoadedFor: String = ""
     private val reqPickWallpaper = 202
+    // v.36: свёрнутая обложка
+    private lateinit var mainContentRow: View
+    private lateinit var collapsedBar: LinearLayout
+    private lateinit var barArtist: TextView
+    private lateinit var barTitle: TextView
+    private lateinit var btnBarLike: ImageButton
+    private lateinit var btnBarDislike: ImageButton
+    private lateinit var btnBarExpand: ImageButton
+    private lateinit var btnBarClose: ImageButton
+    private var isCardCollapsed = false
+    private var isClosingMusic = false
+    private var isClockOnRight = false
+    private val clockCornerScale = 0.62f
+
     private val clockAndTimersRunnable = object : Runnable {
         override fun run() {
             updateClock()
@@ -159,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         enableFullscreen()
         initViews()
         setupControls()
+        setupCollapsedBar()
         setupPhysicalCardSwipe()
         checkNotificationPermission()
         initLocationAndWeather()
@@ -168,6 +183,7 @@ class MainActivity : AppCompatActivity() {
 
         loadSettings()
     }
+
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
         // Пока открыто наше меню — не обрабатываем свайпы Избранного
         if (InAppMenu.isAnyShowing || InAppDialog.isAnyShowing) {
@@ -202,20 +218,11 @@ class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             enableFullscreen()
-            if (!MediaNotificationListener.isMusicActive) {
+            if (!isAlbumFullScreen()) {
                 applyScreensaverEffect()
                 applyWallpaper()
             }
-
-            // Запрещаем системе Android перехватывать свайпы в левой панели
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val exclusionRect = android.graphics.Rect(
-                    0, 0,
-                    (resources.displayMetrics.widthPixels * 0.20f).toInt(),
-                    resources.displayMetrics.heightPixels
-                )
-                findViewById<View>(R.id.rootLayout).systemGestureExclusionRects = listOf(exclusionRect)
-            }
+            updateGestureExclusions()
         }
     }
 
@@ -277,7 +284,7 @@ class MainActivity : AppCompatActivity() {
         applyWallpaper()
     }
     private fun applyScreensaverEffect() {
-        if (MediaNotificationListener.isMusicActive) {
+        if (isAlbumFullScreen()) {
             shootingStarsView.stop()
             snowFallView.stop()
             return
@@ -301,8 +308,12 @@ class MainActivity : AppCompatActivity() {
      * Показывает или прячет обои.
      * Прячем, когда играет музыка (там своя размытая обложка).
      */
+    /**
+     * Показывает или прячет обои.
+     * Прячем только когда обложка занимает весь экран (музыка идёт полным видом).
+     */
     private fun applyWallpaper() {
-        if (MediaNotificationListener.isMusicActive) {
+        if (isAlbumFullScreen()) {
             wallpaperView.visibility = View.GONE
             return
         }
@@ -323,7 +334,7 @@ class MainActivity : AppCompatActivity() {
                 if (wallpaperUri != target) return@runOnUiThread
                 wallpaperBitmap = bmp
                 wallpaperLoadedFor = if (bmp != null) target else ""
-                if (bmp != null && !MediaNotificationListener.isMusicActive) {
+                if (bmp != null && !isAlbumFullScreen()) {
                     wallpaperView.setImageBitmap(bmp)
                     wallpaperView.visibility = View.VISIBLE
                 } else {
@@ -413,6 +424,16 @@ class MainActivity : AppCompatActivity() {
         favoritesPanel = findViewById(R.id.favoritesPanel)
         favoritesRecyclerView = findViewById(R.id.favoritesRecyclerView)
 
+        // v.36: свёрнутая обложка
+        mainContentRow = findViewById(R.id.mainContentRow)
+        collapsedBar = findViewById(R.id.collapsedBar)
+        barArtist = findViewById(R.id.barArtist)
+        barTitle = findViewById(R.id.barTitle)
+        btnBarLike = findViewById(R.id.btnBarLike)
+        btnBarDislike = findViewById(R.id.btnBarDislike)
+        btnBarExpand = findViewById(R.id.btnBarExpand)
+        btnBarClose = findViewById(R.id.btnBarClose)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             bgBlurArt.setRenderEffect(
                 RenderEffect.createBlurEffect(65f, 65f, Shader.TileMode.CLAMP)
@@ -463,28 +484,392 @@ class MainActivity : AppCompatActivity() {
         }
     }
     @SuppressLint("ClickableViewAccessibility")
+    private fun setupCollapsedBar() {
+        // Полоска занимает 80% ширины экрана (правая зона) минус боковые отступы
+        collapsedBar.post {
+            val lp = collapsedBar.layoutParams as FrameLayout.LayoutParams
+            lp.width = (resources.displayMetrics.widthPixels * 0.80f).toInt() - dpToPx(48)
+            collapsedBar.layoutParams = lp
+        }
+
+        // Бегущая строка бежит только у «выбранного» TextView
+        barArtist.isSelected = true
+        barTitle.isSelected = true
+
+        btnBarLike.setOnClickListener {
+            MediaNotificationListener.toggleLike()
+            it.animate().scaleX(1.25f).scaleY(1.25f).setDuration(120).withEndAction {
+                it.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }.start()
+        }
+
+        btnBarDislike.setOnClickListener {
+            MediaNotificationListener.triggerDislike()
+            it.animate().scaleX(0.8f).scaleY(0.8f).setDuration(120).withEndAction {
+                it.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }.start()
+        }
+
+        btnBarExpand.setOnClickListener {
+            if (isCardCollapsed) animateExpandCard()
+        }
+
+        btnBarClose.setOnClickListener {
+            closeMusic()
+        }
+
+        // Жесты по полоске: вверх — развернуть, влево/вправо — трек,
+        // тап — пауза, долгое нажатие — открыть Яндекс Музыку
+        var downX = 0f
+        var downY = 0f
+        var isSwipe = false
+        var isLongPressTriggered = false
+
+        val longPressRunnable = Runnable {
+            if (!isSwipe) {
+                isLongPressTriggered = true
+                openYandexMusicApp()
+            }
+        }
+
+        collapsedBar.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    isSwipe = false
+                    isLongPressTriggered = false
+                    handler.postDelayed(longPressRunnable, 550L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (!isSwipe && (abs(dx) > 20f || abs(dy) > 20f)) {
+                        isSwipe = true
+                        handler.removeCallbacks(longPressRunnable)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+
+                    when {
+                        isLongPressTriggered -> {
+                        }
+                        dy < -70f && abs(dy) > abs(dx) -> {
+                            if (isCardCollapsed) animateExpandCard()
+                        }
+                        dx > 70f && abs(dx) > abs(dy) -> {
+                            MediaNotificationListener.skipPrevious()
+                            flashBar()
+                        }
+                        dx < -70f && abs(dx) > abs(dy) -> {
+                            MediaNotificationListener.skipNext()
+                            flashBar()
+                        }
+                        event.actionMasked == MotionEvent.ACTION_UP && !isSwipe -> {
+                            MediaNotificationListener.playPause()
+                        }
+                    }
+                    isSwipe = false
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun flashBar() {
+        collapsedBar.animate().cancel()
+        collapsedBar.animate().alpha(0.55f).setDuration(110).withEndAction {
+            if (isCardCollapsed) {
+                collapsedBar.animate().alpha(1f).setDuration(160).start()
+            }
+        }.start()
+    }
+
+    private fun closeMusic() {
+        MediaNotificationListener.stopPlayback()
+        isClosingMusic = true
+        handler.postDelayed({
+            isClosingMusic = false
+            isCardCollapsed = false
+            updateMediaAndNavUI()
+        }, 600L)
+    }
+
+    private fun updateBarText() {
+        val title = MediaNotificationListener.currentTitle
+        val artist = MediaNotificationListener.currentArtist
+        barTitle.text = if (title.isNullOrEmpty()) "Яндекс Музыка" else title
+        if (artist.isNullOrEmpty()) {
+            barArtist.visibility = View.GONE
+        } else {
+            barArtist.visibility = View.VISIBLE
+            barArtist.text = artist
+        }
+    }
+    /**
+     * Обложка занимает весь экран (обычный вид с музыкой).
+     */
+    private fun isAlbumFullScreen(): Boolean =
+        MediaNotificationListener.isMusicActive && !isCardCollapsed && !isClosingMusic
+
+    /**
+     * Области, где система не перехватывает свайпы.
+     * Левая панель — всегда, полоска — только когда она видна.
+     */
+    private fun updateGestureExclusions() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val w = resources.displayMetrics.widthPixels
+        val h = resources.displayMetrics.heightPixels
+        val rects = mutableListOf(android.graphics.Rect(0, 0, (w * 0.20f).toInt(), h))
+        if (collapsedBar.visibility == View.VISIBLE) {
+            val barHeight = if (collapsedBar.height > 0) collapsedBar.height + dpToPx(36) else dpToPx(120)
+            rects.add(android.graphics.Rect((w * 0.20f).toInt(), h - barHeight, w, h))
+        }
+        findViewById<View>(R.id.rootLayout).systemGestureExclusionRects = rects
+    }
+
+    private fun animateCollapseCard() {
+        if (isCardCollapsed) return
+        isCardCollapsed = true
+        isSwipingOut = false
+        waitingForNewArtAfterSwipe = false
+
+        // Обложка уезжает вниз
+        albumCard.animate().cancel()
+        albumCard.animate()
+            .translationY(albumCard.height * 1.25f)
+            .alpha(0f)
+            .scaleX(0.92f)
+            .scaleY(0.92f)
+            .setDuration(380)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        // Размытая обложка уходит — показываем рабочий стол
+        bgBlurArt.animate().cancel()
+        bgBlurArt.animate().alpha(0f).setDuration(320).start()
+        applyScreensaverEffect()
+        applyWallpaper()
+
+        // Текст трека из верхней зоны убираем (он теперь в полоске)
+        trackInfoContainer.animate().cancel()
+        trackInfoContainer.animate().alpha(0f).setDuration(180).start()
+
+        // Полоска выезжает снизу
+        collapsedBar.animate().cancel()
+        collapsedBar.visibility = View.VISIBLE
+        collapsedBar.alpha = 0f
+        collapsedBar.translationY = dpToPx(48).toFloat()
+        collapsedBar.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(100)
+            .setDuration(320)
+            .start()
+
+        animateClockToRight()
+        pauseDimOverlay.visibility = View.GONE
+
+        // Фиксируем итоговое состояние, когда анимация закончилась
+        handler.postDelayed({
+            if (isCardCollapsed) updateMediaAndNavUI()
+        }, 490L)
+    }
+
+    private fun animateExpandCard() {
+        if (!isCardCollapsed) return
+        isCardCollapsed = false
+
+        // Обложка возвращается снизу
+        albumCard.visibility = View.VISIBLE
+        albumCard.translationX = 0f
+        albumCard.rotation = 0f
+        albumCard.translationY =
+            if (albumCard.height > 0) albumCard.height * 1.15f else dpToPx(400).toFloat()
+        albumCard.alpha = 0f
+        albumCard.scaleX = 0.92f
+        albumCard.scaleY = 0.92f
+        albumCard.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(400)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        // Размытая обложка возвращается как фон
+        bgBlurArt.visibility = View.VISIBLE
+        bgBlurArt.animate().cancel()
+        bgBlurArt.alpha = 0f
+        bgBlurArt.animate().alpha(0.45f).setDuration(320).start()
+        shootingStarsView.stop()
+        snowFallView.stop()
+        wallpaperView.animate().cancel()
+        wallpaperView.visibility = View.GONE
+
+        // Текст трека в верхнюю зону
+        trackInfoContainer.visibility = View.VISIBLE
+        trackInfoContainer.animate().cancel()
+        trackInfoContainer.alpha = 0f
+        trackInfoContainer.animate().alpha(1f).setDuration(280).setStartDelay(140).start()
+
+        // Полоска уходит
+        collapsedBar.animate().cancel()
+        collapsedBar.animate().alpha(0f).translationY(dpToPx(48).toFloat()).setDuration(220).start()
+
+        animateClockToLeft()
+
+        pauseDimOverlay.visibility = if (MediaNotificationListener.isMusicPaused) View.VISIBLE else View.GONE
+
+        handler.postDelayed({
+            if (!isCardCollapsed) updateMediaAndNavUI()
+        }, 490L)
+    }
+
+    /**
+     * Сдвиг по X, чтобы правый край текста встал к правому краю экрана
+     * (при выравнивании текста END).
+     */
+    private fun clockTargetShift(tv: TextView): Float {
+        val root = findViewById<View>(R.id.rootLayout)
+        if (root.width == 0 || tv.width == 0) return 0f
+        val loc = IntArray(2)
+        tv.getLocationInWindow(loc)
+        val targetRight = (root.width - dpToPx(20)).toFloat()
+        return targetRight - (loc[0] + tv.width)
+    }
+
+    /**
+     * Сдвиг, при котором текст визуально стоит там же,
+     * где стоял при стандартном выравнивании влево.
+     */
+    private fun clockStartShift(tv: TextView): Float {
+        if (tv.width == 0) return 0f
+        val textWidth = tv.layout?.getLineWidth(0) ?: tv.paint.measureText(tv.text.toString())
+        return textWidth - tv.width
+    }
+
+    /**
+     * Мгновенно ставит часы на место (без анимации).
+     * toRight = true — правый верхний угол, false — слева в зоне часов.
+     */
+    private fun applyClockPositionInstant(toRight: Boolean) {
+        if (isClockOnRight == toRight) return
+        isClockOnRight = toRight
+
+        val apply = Runnable {
+            listOf(clockTime, clockDate).forEach { tv ->
+                tv.animate().cancel()
+                tv.pivotX = tv.width.toFloat()
+                tv.pivotY = tv.height.toFloat()
+                if (toRight) {
+                    tv.gravity = Gravity.TOP or Gravity.END
+                    tv.scaleX = clockCornerScale
+                    tv.scaleY = clockCornerScale
+                    tv.translationX = clockTargetShift(tv)
+                } else {
+                    tv.gravity = Gravity.TOP or Gravity.START
+                    tv.scaleX = 1f
+                    tv.scaleY = 1f
+                    tv.translationX = 0f
+                }
+            }
+        }
+
+        if (clockTime.width == 0) clockTime.post(apply) else apply.run()
+    }
+
+    /** Переезд часов в правый верхний угол: сдвиг вправо + уменьшение. */
+    private fun animateClockToRight() {
+        if (isClockOnRight) return
+        isClockOnRight = true
+
+        clockTime.post {
+            listOf(clockTime, clockDate).forEach { tv ->
+                if (tv.width == 0) return@forEach
+                val from = clockStartShift(tv)
+                val to = clockTargetShift(tv)
+
+                tv.animate().cancel()
+                tv.gravity = Gravity.TOP or Gravity.END
+                tv.pivotX = tv.width.toFloat()
+                tv.pivotY = tv.height.toFloat()
+                tv.translationX = from
+                tv.scaleX = 1f
+                tv.scaleY = 1f
+                tv.animate()
+                    .translationX(to)
+                    .scaleX(clockCornerScale)
+                    .scaleY(clockCornerScale)
+                    .setDuration(430)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+        }
+    }
+
+    /** Обратный переезд часов к погоде. */
+    private fun animateClockToLeft() {
+        if (!isClockOnRight) return
+        isClockOnRight = false
+
+        clockTime.post {
+            listOf(clockTime, clockDate).forEach { tv ->
+                if (tv.width == 0) return@forEach
+                val to = clockStartShift(tv)
+
+                tv.animate().cancel()
+                tv.pivotX = tv.width.toFloat()
+                tv.pivotY = tv.height.toFloat()
+                tv.animate()
+                    .translationX(to)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(430)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        tv.gravity = Gravity.TOP or Gravity.START
+                        tv.translationX = 0f
+                        tv.scaleX = 1f
+                        tv.scaleY = 1f
+                    }
+                    .start()
+            }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupPhysicalCardSwipe() {
         var downX = 0f
         var downY = 0f
         var isDragging = false
+        var isVerticalDrag = false
         var isLongPressTriggered = false
         var velocityTracker: VelocityTracker? = null
 
         val longPressRunnable = Runnable {
-            if (!isDragging && !isSwipingOut) {
+            if (!isDragging && !isVerticalDrag && !isSwipingOut) {
                 isLongPressTriggered = true
                 openYandexMusicApp()
             }
         }
 
         albumCard.setOnTouchListener { _, event ->
-            if (isSwipingOut) return@setOnTouchListener true
+            if (isSwipingOut || isCardCollapsed) return@setOnTouchListener true
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
                     isDragging = false
+                    isVerticalDrag = false
                     isLongPressTriggered = false
                     velocityTracker = VelocityTracker.obtain()
                     velocityTracker?.addMovement(event)
@@ -496,14 +881,31 @@ class MainActivity : AppCompatActivity() {
                     velocityTracker?.addMovement(event)
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (!isDragging && abs(dx) > 18f && abs(dx) > abs(dy)) {
-                        isDragging = true
-                        handler.removeCallbacks(longPressRunnable)
+
+                    if (!isDragging && !isVerticalDrag) {
+                        if (dy > 24f && abs(dy) > abs(dx) * 1.2f) {
+                            isVerticalDrag = true
+                            handler.removeCallbacks(longPressRunnable)
+                        } else if (abs(dx) > 18f && abs(dx) > abs(dy)) {
+                            isDragging = true
+                            handler.removeCallbacks(longPressRunnable)
+                        }
                     }
-                    if (isDragging) {
+
+                    if (isVerticalDrag) {
+                        val height = if (albumCard.height > 0) albumCard.height.toFloat() else 1f
+                        val progress = (dy / (height * 0.9f)).coerceIn(0f, 1f)
+                        albumCard.translationY = dy * (1f - progress * 0.35f)
+                        val scale = 1f - progress * 0.12f
+                        albumCard.scaleX = scale
+                        albumCard.scaleY = scale
+                        albumCard.alpha = 1f - progress * 0.55f
+                    } else if (isDragging) {
                         albumCard.translationX = dx
-                        albumCard.rotation = (dx / albumCard.width) * 10f
-                        val progress = min(1f, abs(dx) / (albumCard.width * 0.75f))
+                        if (albumCard.width > 0) {
+                            albumCard.rotation = (dx / albumCard.width) * 10f
+                        }
+                        val progress = min(1f, abs(dx) / (albumCard.width.coerceAtLeast(1) * 0.75f))
                         albumCard.alpha = 1f - (progress * 0.35f)
                         val scale = 1f - (progress * 0.05f)
                         albumCard.scaleX = scale
@@ -516,11 +918,27 @@ class MainActivity : AppCompatActivity() {
                     velocityTracker?.addMovement(event)
                     velocityTracker?.computeCurrentVelocity(1000)
                     val vx = velocityTracker?.xVelocity ?: 0f
+                    val vy = velocityTracker?.yVelocity ?: 0f
                     velocityTracker?.recycle()
                     velocityTracker = null
 
                     if (isLongPressTriggered) {
                         true
+                    } else if (isVerticalDrag) {
+                        val dy = event.rawY - downY
+                        val threshold = albumCard.height * 0.16f
+                        if (dy > threshold || vy > 1200f) {
+                            animateCollapseCard()
+                        } else {
+                            albumCard.animate()
+                                .translationY(0f)
+                                .scaleX(1f)
+                                .scaleY(1f)
+                                .alpha(1f)
+                                .setDuration(240)
+                                .setInterpolator(OvershootInterpolator(1.05f))
+                                .start()
+                        }
                     } else if (isDragging) {
                         val dx = event.rawX - downX
                         val threshold = albumCard.width * 0.25f
@@ -545,6 +963,7 @@ class MainActivity : AppCompatActivity() {
                         MediaNotificationListener.playPause()
                     }
                     isDragging = false
+                    isVerticalDrag = false
                     true
                 }
                 else -> false
@@ -613,35 +1032,99 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (musicActive) {
-            shootingStarsView.stop()
-            snowFallView.stop()
-            wallpaperView.visibility = View.GONE
-            bgBlurArt.visibility = View.VISIBLE
-            albumCard.visibility = View.VISIBLE
-            trackInfoContainer.visibility = View.VISIBLE
+        if (!musicActive) isCardCollapsed = false
+        val collapsed = (musicActive && isCardCollapsed) || isClosingMusic
 
-            clockAndTrackArea.setPadding(dpToPx(8), 0, dpToPx(28), 0)
-            clockAndTrackArea.gravity = Gravity.TOP
-            clockTime.gravity = Gravity.TOP or Gravity.START
-            clockDate.gravity = Gravity.START
-            spacerBetweenDateAndTrack.visibility = View.VISIBLE
-            pauseDimOverlay.visibility = if (musicPaused) View.VISIBLE else View.GONE
-        } else {
-            albumCard.visibility = View.GONE
-            trackInfoContainer.visibility = View.GONE
+        if (collapsed) {
+            // ---------- СВЁРНУТО: рабочий стол + полоска ----------
+            bgBlurArt.animate().cancel()
+            bgBlurArt.alpha = 0.45f
             bgBlurArt.visibility = View.GONE
 
-            clockAndTrackArea.setPadding(dpToPx(8), 0, dpToPx(8), 0)
-            clockAndTrackArea.gravity = Gravity.CENTER_VERTICAL
-            clockTime.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            clockDate.gravity = Gravity.CENTER_HORIZONTAL
+            albumCard.animate().cancel()
+            albumCard.visibility = View.GONE
+            albumCard.translationX = 0f
+            albumCard.translationY = 0f
+            albumCard.rotation = 0f
+            albumCard.scaleX = 1f
+            albumCard.scaleY = 1f
+            albumCard.alpha = 1f
+
+            trackInfoContainer.animate().cancel()
+            trackInfoContainer.visibility = View.GONE
+            trackInfoContainer.alpha = 1f
+            spacerBetweenDateAndTrack.visibility = View.GONE
+
+            collapsedBar.animate().cancel()
+            collapsedBar.visibility = View.VISIBLE
+            collapsedBar.alpha = 1f
+            collapsedBar.translationY = 0f
+
+            pauseDimOverlay.visibility = View.GONE
+
+            applyScreensaverEffect()
+            applyWallpaper()
+
+        } else if (musicActive) {
+            // ---------- ОБЫЧНЫЙ ВИД: полная обложка ----------
+            shootingStarsView.stop()
+            snowFallView.stop()
+            wallpaperView.animate().cancel()
+            wallpaperView.alpha = 1f
+            wallpaperView.visibility = View.GONE
+
+            bgBlurArt.animate().cancel()
+            bgBlurArt.alpha = 0.45f
+            bgBlurArt.visibility = View.VISIBLE
+
+            albumCard.animate().cancel()
+            albumCard.visibility = View.VISIBLE
+            albumCard.translationX = 0f
+            albumCard.translationY = 0f
+            albumCard.rotation = 0f
+            albumCard.scaleX = 1f
+            albumCard.scaleY = 1f
+            albumCard.alpha = 1f
+
+            trackInfoContainer.animate().cancel()
+            trackInfoContainer.visibility = View.VISIBLE
+            trackInfoContainer.alpha = 1f
+            spacerBetweenDateAndTrack.visibility = View.VISIBLE
+
+            collapsedBar.animate().cancel()
+            collapsedBar.visibility = View.GONE
+            collapsedBar.alpha = 1f
+            collapsedBar.translationY = 0f
+
+            pauseDimOverlay.visibility = if (musicPaused) View.VISIBLE else View.GONE
+
+        } else {
+            // ---------- МУЗЫКИ НЕТ: часы и рабочий стол ----------
+            albumCard.animate().cancel()
+            albumCard.visibility = View.GONE
+            trackInfoContainer.animate().cancel()
+            trackInfoContainer.visibility = View.GONE
+            trackInfoContainer.alpha = 1f
+            bgBlurArt.animate().cancel()
+            bgBlurArt.alpha = 0.45f
+            bgBlurArt.visibility = View.GONE
+
+            collapsedBar.animate().cancel()
+            collapsedBar.visibility = View.GONE
+            collapsedBar.alpha = 1f
+            collapsedBar.translationY = 0f
+
             spacerBetweenDateAndTrack.visibility = View.GONE
             pauseDimOverlay.visibility = View.GONE
 
             applyScreensaverEffect()
             applyWallpaper()
         }
+
+        // Часы: слева — только в обычном виде с музыкой, иначе правый верхний угол
+        clockAndTrackArea.gravity = Gravity.TOP
+        clockAndTrackArea.setPadding(dpToPx(8), 0, dpToPx(28), 0)
+        applyClockPositionInstant(!(musicActive && !collapsed))
 
         val title = MediaNotificationListener.currentTitle
         val artist = MediaNotificationListener.currentArtist
@@ -650,6 +1133,7 @@ class MainActivity : AppCompatActivity() {
 
         if (!title.isNullOrEmpty()) trackTitle.text = title
         if (!artist.isNullOrEmpty()) trackArtist.text = artist
+        updateBarText()
 
         if (art != null && art != lastBitmap) {
             lastBitmap = art
@@ -665,9 +1149,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        btnLike.setImageResource(
-            if (isLiked) R.drawable.ic_like_filled else R.drawable.ic_like_outline
-        )
+        val likeIcon = if (isLiked) R.drawable.ic_like_filled else R.drawable.ic_like_outline
+        btnLike.setImageResource(likeIcon)
+        btnBarLike.setImageResource(likeIcon)
         btnLike.alpha = 1.0f
         btnDislike.alpha = 1.0f
 
@@ -705,6 +1189,8 @@ class MainActivity : AppCompatActivity() {
             hasBeepedForCurrentManeuver = false
             stopNavPulse()
         }
+
+        updateGestureExclusions()
     }
 
     private fun setImageWithCrossfade(imageView: ImageView, newBitmap: Bitmap, durationMs: Int = 400) {

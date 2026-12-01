@@ -76,6 +76,13 @@ class MediaNotificationListener : NotificationListenerService() {
                 ctrl.transportControls.play()
             }
         }
+        fun stopPlayback() {
+            try {
+                activeController?.transportControls?.stop()
+            } catch (_: Exception) {
+            }
+        }
+
 
         fun skipNext() {
             activeController?.transportControls?.skipToNext()
