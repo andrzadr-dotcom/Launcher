@@ -49,10 +49,18 @@ class SnowFallView @JvmOverloads constructor(
     private val flakes = mutableListOf<Flake>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val texDst = RectF()
-
+    // Чёткий снег переднего слоя: точки и смаз-полоски
+    private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     private var softTexture: Bitmap? = null
     private val softTextureRadius = 32f
-
     private var isRunning = false
     private var lastFrameMs = 0L
     private var timeSec = 0f
@@ -130,20 +138,21 @@ class SnowFallView @JvmOverloads constructor(
         flakes.clear()
         ensureTexture()
 
-        // -------- Передний слой: редко, крупно, полупрозрачно --------
+        // -------- Передний слой: мелкий ЧЁТКИЙ снег, летящий мимо --------
         if (isFrontLayer) {
-            val count = (width / dp / 160f).toInt().coerceIn(4, 14)
+            val frontSpeedMul = if (style == STYLE_STORM) 1.6f else 1f
+            val count = ((width / dp) / 120f).toInt().coerceIn(6, 22)
             repeat(count) {
                 flakes.add(
                     Flake(
                         x = Random.nextFloat() * width,
                         y = Random.nextFloat() * height,
-                        radius = (Random.nextFloat() * 26f + 16f) * dp,
-                        speedPx = (Random.nextFloat() * 100f + 80f) * dp,
-                        swayAmp = (Random.nextFloat() * 24f + 10f) * dp,
+                        radius = (Random.nextFloat() * 2.6f + 2.0f) * dp,
+                        speedPx = (Random.nextFloat() * 150f + 120f) * dp * frontSpeedMul,
+                        swayAmp = (Random.nextFloat() * 10f + 4f) * dp,
                         swayPhase = Random.nextFloat() * 6.2832f,
-                        alpha = Random.nextInt(40, 85),
-                        driftFactor = 1.5f
+                        alpha = Random.nextInt(150, 225),
+                        driftFactor = 1.8f
                     )
                 )
             }
@@ -199,7 +208,6 @@ class SnowFallView @JvmOverloads constructor(
         // Ближние: крупные, яркие, быстрые
         addLayer(nearCount, 3.1f, 5.0f, 48f, 82f, 170, 230, 6f, 15f, 1.65f)
     }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!isRunning || flakes.isEmpty()) return
@@ -225,6 +233,10 @@ class SnowFallView @JvmOverloads constructor(
                         sin(timeSec * 0.93f + gustPhase) * 0.38f
                 ) * windStrength
 
+        // Передний слой рисуем чётко, в метле — ещё и полосками по движению
+        val sharp = isFrontLayer
+        val streaks = isFrontLayer && style == STYLE_STORM
+
         for (f in flakes) {
             f.y += f.speedPx * dt
             f.x += wind * f.driftFactor * dt
@@ -240,9 +252,32 @@ class SnowFallView @JvmOverloads constructor(
             val drawX = f.x + sin(timeSec * 1.6f + f.swayPhase) * f.swayAmp
             val drawY = f.y
 
-            texDst.set(drawX - f.radius, drawY - f.radius, drawX + f.radius, drawY + f.radius)
-            paint.alpha = f.alpha
-            canvas.drawBitmap(tex, null, texDst, paint)
+            if (!sharp) {
+                // Фон: мягкое размытое пятнышко
+                texDst.set(
+                    drawX - f.radius, drawY - f.radius,
+                    drawX + f.radius, drawY + f.radius
+                )
+                paint.alpha = f.alpha
+                canvas.drawBitmap(tex, null, texDst, paint)
+            } else if (streaks) {
+                // Метель: смаз-полоска по направлению движения + яркая голова
+                val vx = wind * f.driftFactor
+                val vy = f.speedPx
+                val tailSec = 0.045f
+                linePaint.strokeWidth = f.radius * 1.3f
+                linePaint.alpha = (f.alpha * 0.7f).toInt()
+                canvas.drawLine(
+                    drawX - vx * tailSec, drawY - vy * tailSec,
+                    drawX, drawY, linePaint
+                )
+                headPaint.alpha = f.alpha
+                canvas.drawCircle(drawX, drawY, f.radius * 0.85f, headPaint)
+            } else {
+                // Спокойный / активный: чёткая мелкая снежинка
+                headPaint.alpha = f.alpha
+                canvas.drawCircle(drawX, drawY, f.radius, headPaint)
+            }
         }
 
         if (isRunning) postInvalidateOnAnimation()

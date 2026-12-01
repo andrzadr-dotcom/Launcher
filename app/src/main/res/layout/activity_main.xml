@@ -393,7 +393,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
         android:layout_margin="12dp"
-        android:text="v.33"
+        android:text="v.34"
         android:textColor="#40FFFFFF"
         android:textSize="14sp" />
 
