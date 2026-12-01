@@ -137,9 +137,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnBarExpand: ImageButton
     private lateinit var btnBarClose: ImageButton
     private var isCardCollapsed = false
-    private var isClosingMusic = false
+    private var isWaveRunning = false
+
+    private var isMusicClosed = false
+    private var closedAtMs = 0L
+    private lateinit var btnCollapseCard: ImageButton
+
     private var isClockOnRight = false
-    private val clockCornerScale = 0.62f
+    private lateinit var cornerClock: LinearLayout
+    private lateinit var cornerClockTime: TextView
+    private lateinit var cornerClockDate: TextView
+
 
     private val clockAndTimersRunnable = object : Runnable {
         override fun run() {
@@ -433,6 +441,12 @@ class MainActivity : AppCompatActivity() {
         btnBarDislike = findViewById(R.id.btnBarDislike)
         btnBarExpand = findViewById(R.id.btnBarExpand)
         btnBarClose = findViewById(R.id.btnBarClose)
+        btnCollapseCard = findViewById(R.id.btnCollapseCard)
+        cornerClock = findViewById(R.id.cornerClock)
+        cornerClockTime = findViewById(R.id.cornerClockTime)
+        cornerClockDate = findViewById(R.id.cornerClockDate)
+
+
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             bgBlurArt.setRenderEffect(
@@ -474,14 +488,19 @@ class MainActivity : AppCompatActivity() {
         speedContainer.setOnClickListener(null)
         speedContainer.setOnLongClickListener(navLongClick)
 
-        clockTime.setOnLongClickListener {
-            if (!MediaNotificationListener.isMusicActive) {
+        val clockLongClick = View.OnLongClickListener {
+            if (!isMusicLive()) {
                 launchYandexMusicInBackground()
                 true
             } else {
                 false
             }
         }
+        clockTime.setOnLongClickListener(clockLongClick)
+        cornerClock.setOnLongClickListener(clockLongClick)
+        cornerClockTime.setOnLongClickListener(clockLongClick)
+        cornerClockDate.setOnLongClickListener(clockLongClick)
+
     }
     @SuppressLint("ClickableViewAccessibility")
     private fun setupCollapsedBar() {
@@ -515,6 +534,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnBarClose.setOnClickListener {
+            closeMusic()
+        }
+        btnCollapseCard.setOnClickListener {
             closeMusic()
         }
 
@@ -592,13 +614,60 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeMusic() {
+        if (isMusicClosed) return
+        isMusicClosed = true
+        closedAtMs = SystemClock.elapsedRealtime()
+
+        val fromCard = !isCardCollapsed
+        isCardCollapsed = false
+
         MediaNotificationListener.stopPlayback()
-        isClosingMusic = true
-        handler.postDelayed({
-            isClosingMusic = false
-            isCardCollapsed = false
-            updateMediaAndNavUI()
-        }, 600L)
+
+        if (fromCard) {
+            // Обложка была на экране — та же волна растворения, что и при сворачивании
+            isWaveRunning = true
+            isClockOnRight = true
+            val dur = 400L
+
+            applyScreensaverEffect()
+            applyWallpaper()
+
+            albumCard.animate().cancel()
+            albumCard.animate()
+                .translationY(albumCard.height * 1.15f)
+                .alpha(0f)
+                .scaleX(0.92f)
+                .scaleY(0.92f)
+                .setDuration(dur)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+
+            clockTime.animate().cancel()
+            clockDate.animate().cancel()
+            clockTime.animate().alpha(0f).setDuration(dur).start()
+            clockDate.animate().alpha(0f).setDuration(dur).start()
+
+            trackInfoContainer.animate().cancel()
+            trackInfoContainer.animate().alpha(0f).setDuration(dur).start()
+
+            bgBlurArt.animate().cancel()
+            bgBlurArt.animate().alpha(0f).setDuration(dur).start()
+
+            cornerClock.animate().cancel()
+            cornerClock.visibility = View.VISIBLE
+            cornerClock.alpha = 0f
+            cornerClock.animate().alpha(1f).setDuration(dur).start()
+
+            handler.postDelayed({
+                isWaveRunning = false
+                updateMediaAndNavUI()
+            }, dur + 60)
+        } else {
+            // Обложка уже свёрнута в полоску — просто убираем полоску
+            collapsedBar.animate().cancel()
+            collapsedBar.animate().alpha(0f).setDuration(260).start()
+            handler.postDelayed({ updateMediaAndNavUI() }, 280L)
+        }
     }
 
     private fun updateBarText() {
@@ -615,8 +684,18 @@ class MainActivity : AppCompatActivity() {
     /**
      * Обложка занимает весь экран (обычный вид с музыкой).
      */
+    /**
+     * Музыка «живая»: играет и пользователь её не закрыл крестиком.
+     */
+    private fun isMusicLive(): Boolean =
+        MediaNotificationListener.isMusicActive && !isMusicClosed
+
+    /**
+     * Обложка занимает весь экран (обычный вид с музыкой).
+     */
     private fun isAlbumFullScreen(): Boolean =
-        MediaNotificationListener.isMusicActive && !isCardCollapsed && !isClosingMusic
+        isMusicLive() && !isCardCollapsed
+
 
     /**
      * Области, где система не перехватывает свайпы.
@@ -637,56 +716,75 @@ class MainActivity : AppCompatActivity() {
     private fun animateCollapseCard() {
         if (isCardCollapsed) return
         isCardCollapsed = true
+        isWaveRunning = true
         isSwipingOut = false
         waitingForNewArtAfterSwipe = false
+        isClockOnRight = true
 
-        // Обложка уезжает вниз
+        val dur = 400L
+
+        // Под обложкой готовим рабочий стол
+        applyScreensaverEffect()
+        applyWallpaper()
+        pauseDimOverlay.visibility = View.GONE
+
+        // Уходит: обложка, большие часы, название трека, размытый фон
         albumCard.animate().cancel()
         albumCard.animate()
             .translationY(albumCard.height * 1.25f)
             .alpha(0f)
             .scaleX(0.92f)
             .scaleY(0.92f)
-            .setDuration(380)
+            .setDuration(dur)
             .setInterpolator(DecelerateInterpolator())
             .start()
 
-        // Размытая обложка уходит — показываем рабочий стол
-        bgBlurArt.animate().cancel()
-        bgBlurArt.animate().alpha(0f).setDuration(320).start()
-        applyScreensaverEffect()
-        applyWallpaper()
+        clockTime.animate().cancel()
+        clockDate.animate().cancel()
+        clockTime.animate().alpha(0f).setDuration(dur).start()
+        clockDate.animate().alpha(0f).setDuration(dur).start()
 
-        // Текст трека из верхней зоны убираем (он теперь в полоске)
         trackInfoContainer.animate().cancel()
-        trackInfoContainer.animate().alpha(0f).setDuration(180).start()
+        trackInfoContainer.animate().alpha(0f).setDuration(dur).start()
 
-        // Полоска выезжает снизу
+        bgBlurArt.animate().cancel()
+        bgBlurArt.animate().alpha(0f).setDuration(dur).start()
+
+        // Приходит: полоска и часы в правом верхнем углу
         collapsedBar.animate().cancel()
         collapsedBar.visibility = View.VISIBLE
         collapsedBar.alpha = 0f
-        collapsedBar.translationY = dpToPx(48).toFloat()
-        collapsedBar.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setStartDelay(100)
-            .setDuration(320)
-            .start()
+        collapsedBar.translationY = 0f
+        collapsedBar.animate().alpha(1f).setDuration(dur).start()
 
-        animateClockToRight()
-        pauseDimOverlay.visibility = View.GONE
+        cornerClock.animate().cancel()
+        cornerClock.visibility = View.VISIBLE
+        cornerClock.alpha = 0f
+        cornerClock.animate().alpha(1f).setDuration(dur).start()
 
-        // Фиксируем итоговое состояние, когда анимация закончилась
         handler.postDelayed({
+            isWaveRunning = false
             if (isCardCollapsed) updateMediaAndNavUI()
-        }, 490L)
+        }, dur + 60)
     }
 
     private fun animateExpandCard() {
         if (!isCardCollapsed) return
         isCardCollapsed = false
+        isWaveRunning = true
+        isClockOnRight = false
 
-        // Обложка возвращается снизу
+        val dur = 400L
+
+        // Уходит: полоска и часы в углу
+        collapsedBar.animate().cancel()
+        collapsedBar.animate().alpha(0f).setDuration(dur).start()
+
+        cornerClock.animate().cancel()
+        cornerClock.animate().alpha(0f).setDuration(dur).start()
+
+        // Приходит: обложка, большие часы, название трека, размытый фон
+        albumCard.animate().cancel()
         albumCard.visibility = View.VISIBLE
         albumCard.translationX = 0f
         albumCard.rotation = 0f
@@ -700,151 +798,73 @@ class MainActivity : AppCompatActivity() {
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(400)
+            .setDuration(dur)
             .setInterpolator(DecelerateInterpolator())
             .start()
 
-        // Размытая обложка возвращается как фон
-        bgBlurArt.visibility = View.VISIBLE
+        clockTime.animate().cancel()
+        clockDate.animate().cancel()
+        clockTime.animate().alpha(1f).setDuration(dur).start()
+        clockDate.animate().alpha(1f).setDuration(dur).start()
+
+        trackInfoContainer.animate().cancel()
+        trackInfoContainer.visibility = View.VISIBLE
+        trackInfoContainer.animate().alpha(1f).setDuration(dur).start()
+
         bgBlurArt.animate().cancel()
+        bgBlurArt.visibility = View.VISIBLE
         bgBlurArt.alpha = 0f
-        bgBlurArt.animate().alpha(0.45f).setDuration(320).start()
+        bgBlurArt.animate().alpha(0.45f).setDuration(dur).start()
+
         shootingStarsView.stop()
         snowFallView.stop()
         wallpaperView.animate().cancel()
         wallpaperView.visibility = View.GONE
 
-        // Текст трека в верхнюю зону
-        trackInfoContainer.visibility = View.VISIBLE
-        trackInfoContainer.animate().cancel()
-        trackInfoContainer.alpha = 0f
-        trackInfoContainer.animate().alpha(1f).setDuration(280).setStartDelay(140).start()
-
-        // Полоска уходит
-        collapsedBar.animate().cancel()
-        collapsedBar.animate().alpha(0f).translationY(dpToPx(48).toFloat()).setDuration(220).start()
-
-        animateClockToLeft()
-
         pauseDimOverlay.visibility = if (MediaNotificationListener.isMusicPaused) View.VISIBLE else View.GONE
 
         handler.postDelayed({
+            isWaveRunning = false
             if (!isCardCollapsed) updateMediaAndNavUI()
-        }, 490L)
+        }, dur + 60)
     }
 
     /**
-     * Сдвиг по X, чтобы правый край текста встал к правому краю экрана
-     * (при выравнивании текста END).
-     */
-    private fun clockTargetShift(tv: TextView): Float {
-        val root = findViewById<View>(R.id.rootLayout)
-        if (root.width == 0 || tv.width == 0) return 0f
-        val loc = IntArray(2)
-        tv.getLocationInWindow(loc)
-        val targetRight = (root.width - dpToPx(20)).toFloat()
-        return targetRight - (loc[0] + tv.width)
-    }
-
-    /**
-     * Сдвиг, при котором текст визуально стоит там же,
-     * где стоял при стандартном выравнивании влево.
-     */
-    private fun clockStartShift(tv: TextView): Float {
-        if (tv.width == 0) return 0f
-        val textWidth = tv.layout?.getLineWidth(0) ?: tv.paint.measureText(tv.text.toString())
-        return textWidth - tv.width
-    }
-
-    /**
-     * Мгновенно ставит часы на место (без анимации).
-     * toRight = true — правый верхний угол, false — слева в зоне часов.
+     * Мгновенно приводит часы к нужному виду (без анимации).
+     * toRight = true — часы в правом верхнем углу, большие слева скрыты.
      */
     private fun applyClockPositionInstant(toRight: Boolean) {
         if (isClockOnRight == toRight) return
         isClockOnRight = toRight
 
         val apply = Runnable {
-            listOf(clockTime, clockDate).forEach { tv ->
-                tv.animate().cancel()
-                tv.pivotX = tv.width.toFloat()
-                tv.pivotY = tv.height.toFloat()
-                if (toRight) {
-                    tv.gravity = Gravity.TOP or Gravity.END
-                    tv.scaleX = clockCornerScale
-                    tv.scaleY = clockCornerScale
-                    tv.translationX = clockTargetShift(tv)
-                } else {
-                    tv.gravity = Gravity.TOP or Gravity.START
-                    tv.scaleX = 1f
-                    tv.scaleY = 1f
-                    tv.translationX = 0f
-                }
+            clockTime.animate().cancel()
+            clockDate.animate().cancel()
+            cornerClock.animate().cancel()
+
+            clockTime.translationX = 0f
+            clockDate.translationX = 0f
+            cornerClock.translationX = 0f
+            clockTime.scaleX = 1f
+            clockTime.scaleY = 1f
+            clockDate.scaleX = 1f
+            clockDate.scaleY = 1f
+
+            if (toRight) {
+                clockTime.alpha = 0f
+                clockDate.alpha = 0f
+                cornerClock.alpha = 1f
+                cornerClock.visibility = View.VISIBLE
+            } else {
+                clockTime.alpha = 1f
+                clockDate.alpha = 1f
+                cornerClock.alpha = 0f
+                cornerClock.visibility = View.INVISIBLE
             }
         }
 
         if (clockTime.width == 0) clockTime.post(apply) else apply.run()
     }
-
-    /** Переезд часов в правый верхний угол: сдвиг вправо + уменьшение. */
-    private fun animateClockToRight() {
-        if (isClockOnRight) return
-        isClockOnRight = true
-
-        clockTime.post {
-            listOf(clockTime, clockDate).forEach { tv ->
-                if (tv.width == 0) return@forEach
-                val from = clockStartShift(tv)
-                val to = clockTargetShift(tv)
-
-                tv.animate().cancel()
-                tv.gravity = Gravity.TOP or Gravity.END
-                tv.pivotX = tv.width.toFloat()
-                tv.pivotY = tv.height.toFloat()
-                tv.translationX = from
-                tv.scaleX = 1f
-                tv.scaleY = 1f
-                tv.animate()
-                    .translationX(to)
-                    .scaleX(clockCornerScale)
-                    .scaleY(clockCornerScale)
-                    .setDuration(430)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
-            }
-        }
-    }
-
-    /** Обратный переезд часов к погоде. */
-    private fun animateClockToLeft() {
-        if (!isClockOnRight) return
-        isClockOnRight = false
-
-        clockTime.post {
-            listOf(clockTime, clockDate).forEach { tv ->
-                if (tv.width == 0) return@forEach
-                val to = clockStartShift(tv)
-
-                tv.animate().cancel()
-                tv.pivotX = tv.width.toFloat()
-                tv.pivotY = tv.height.toFloat()
-                tv.animate()
-                    .translationX(to)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(430)
-                    .setInterpolator(DecelerateInterpolator())
-                    .withEndAction {
-                        tv.gravity = Gravity.TOP or Gravity.START
-                        tv.translationX = 0f
-                        tv.scaleX = 1f
-                        tv.scaleY = 1f
-                    }
-                    .start()
-            }
-        }
-    }
-
     @SuppressLint("ClickableViewAccessibility")
     private fun setupPhysicalCardSwipe() {
         var downX = 0f
@@ -1016,8 +1036,23 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
     private fun updateMediaAndNavUI() {
-        val musicActive = MediaNotificationListener.isMusicActive
+        // Пока идёт волна растворения, экран не трогаем,
+        // иначе уведомление от музыки оборвёт анимацию
+        if (isWaveRunning) return
+
+        val musicActive = isMusicLive()
+
         val musicPaused = MediaNotificationListener.isMusicPaused
+
+        // Пользователь закрыл музыку крестиком, но трек снова заиграл
+        // (например, с телефона) — считаем, что музыка открыта заново.
+        if (isMusicClosed &&
+            MediaNotificationListener.isMusicActive &&
+            !MediaNotificationListener.isMusicPaused &&
+            SystemClock.elapsedRealtime() - closedAtMs > 1500L
+        ) {
+            isMusicClosed = false
+        }
 
         if (musicActive && waitingForBackgroundMusicReturn) {
             waitingForBackgroundMusicReturn = false
@@ -1033,7 +1068,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (!musicActive) isCardCollapsed = false
-        val collapsed = (musicActive && isCardCollapsed) || isClosingMusic
+        val collapsed = musicActive && isCardCollapsed
 
         if (collapsed) {
             // ---------- СВЁРНУТО: рабочий стол + полоска ----------
@@ -1053,6 +1088,7 @@ class MainActivity : AppCompatActivity() {
             trackInfoContainer.animate().cancel()
             trackInfoContainer.visibility = View.GONE
             trackInfoContainer.alpha = 1f
+            trackInfoContainer.translationY = 0f
             spacerBetweenDateAndTrack.visibility = View.GONE
 
             collapsedBar.animate().cancel()
@@ -1089,6 +1125,7 @@ class MainActivity : AppCompatActivity() {
             trackInfoContainer.animate().cancel()
             trackInfoContainer.visibility = View.VISIBLE
             trackInfoContainer.alpha = 1f
+            trackInfoContainer.translationY = 0f
             spacerBetweenDateAndTrack.visibility = View.VISIBLE
 
             collapsedBar.animate().cancel()
@@ -1099,12 +1136,13 @@ class MainActivity : AppCompatActivity() {
             pauseDimOverlay.visibility = if (musicPaused) View.VISIBLE else View.GONE
 
         } else {
-            // ---------- МУЗЫКИ НЕТ: часы и рабочий стол ----------
+            // ---------- МУЗЫКИ НЕТ / ЗАКРЫТА: часы и рабочий стол ----------
             albumCard.animate().cancel()
             albumCard.visibility = View.GONE
             trackInfoContainer.animate().cancel()
             trackInfoContainer.visibility = View.GONE
             trackInfoContainer.alpha = 1f
+            trackInfoContainer.translationY = 0f
             bgBlurArt.animate().cancel()
             bgBlurArt.alpha = 0.45f
             bgBlurArt.visibility = View.GONE
@@ -1860,9 +1898,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateClock() {
         val now = Date()
-        clockTime.text = timeFormat.format(now)
-        val rawDate = dateFormat.format(now)
-        clockDate.text = rawDate.replaceFirstChar { it.uppercase() }
+        val timeText = timeFormat.format(now)
+        clockTime.text = timeText
+        cornerClockTime.text = timeText
+
+        val dateText = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+        clockDate.text = dateText
+        cornerClockDate.text = dateText
     }
 
     private fun checkNotificationPermission() {
