@@ -66,7 +66,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shootingStarsView: ShootingStarsView
 
     private lateinit var snowFallView: SnowFallView
-    private lateinit var snowFrontView: SnowFallView
     private lateinit var wallpaperView: ImageView
     private lateinit var bgBlurArt: ImageView
     private lateinit var albumCard: CardView
@@ -128,10 +127,6 @@ class MainActivity : AppCompatActivity() {
     private var wallpaperBitmap: Bitmap? = null
     private var wallpaperLoadedFor: String = ""
     private val reqPickWallpaper = 202
-    private var snowStyle: String = SnowFallView.STYLE_CALM
-    private var snowFrontEnabled: Boolean = true
-
-
     private val clockAndTimersRunnable = object : Runnable {
         override fun run() {
             updateClock()
@@ -259,7 +254,6 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         shootingStarsView.stop()
         snowFallView.stop()
-        snowFrontView.stop()
 
         if (!waitingForBackgroundMusicReturn) {
             MediaNotificationListener.onDataChanged = null
@@ -274,40 +268,31 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
     }
-
     private fun loadSettings() {
         val prefs = getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
         favoritesAutoHideMs = prefs.getLong("fav_auto_hide_ms", 0L)
         screensaverEffect = prefs.getString("screensaver_effect", "stars") ?: "stars"
         wallpaperUri = prefs.getString("wallpaper_uri", "") ?: ""
-        snowStyle = prefs.getString("snow_style", SnowFallView.STYLE_CALM)
-            ?: SnowFallView.STYLE_CALM
-        snowFrontEnabled = prefs.getBoolean("snow_front", true)
         favoriteController.setAutoHideTime(favoritesAutoHideMs)
         applyWallpaper()
-    }        private fun applyScreensaverEffect() {
+    }
+    private fun applyScreensaverEffect() {
         if (MediaNotificationListener.isMusicActive) {
             shootingStarsView.stop()
             snowFallView.stop()
-            snowFrontView.stop()
             return
         }
         when (screensaverEffect) {
             "snow" -> {
                 shootingStarsView.stop()
-                snowFallView.style = snowStyle
-                snowFrontView.style = snowStyle
                 snowFallView.start()
-                if (snowFrontEnabled) snowFrontView.start() else snowFrontView.stop()
             }
             "none" -> {
                 shootingStarsView.stop()
                 snowFallView.stop()
-                snowFrontView.stop()
             }
             else -> {
                 snowFallView.stop()
-                snowFrontView.stop()
                 shootingStarsView.start()
             }
         }
@@ -399,8 +384,6 @@ class MainActivity : AppCompatActivity() {
         shootingStarsView = findViewById(R.id.shootingStarsView)
         snowFallView = findViewById(R.id.snowFallView)
         wallpaperView = findViewById(R.id.wallpaperView)
-        snowFrontView = findViewById(R.id.snowFrontView)
-        snowFrontView.isFrontLayer = true
         bgBlurArt = findViewById(R.id.bgBlurArt)
         albumCard = findViewById(R.id.albumCard)
         pauseDimOverlay = findViewById(R.id.pauseDimOverlay)
@@ -633,7 +616,6 @@ class MainActivity : AppCompatActivity() {
         if (musicActive) {
             shootingStarsView.stop()
             snowFallView.stop()
-            snowFrontView.stop()
             wallpaperView.visibility = View.GONE
             bgBlurArt.visibility = View.VISIBLE
             albumCard.visibility = View.VISIBLE
@@ -971,60 +953,6 @@ class MainActivity : AppCompatActivity() {
         refreshEffectRows()
 
         personalPage.addView(makeDivider())
-
-        // ---------- СНЕГ ----------
-        var pendingSnowStyle = snowStyle
-        var pendingSnowFront = snowFrontEnabled
-
-        val snowOptions = listOf(
-            SnowFallView.STYLE_CALM to "Спокойный",
-            SnowFallView.STYLE_WINDY to "Активный (с ветром)",
-            SnowFallView.STYLE_STORM to "Метель"
-        )
-        val snowRows = mutableListOf<Pair<String, TextView>>()
-
-        fun refreshSnowRows() {
-            snowRows.forEach { (key, tv) ->
-                val label = snowOptions.first { it.first == key }.second
-                val selected = pendingSnowStyle == key
-                tv.text = (if (selected) "●  " else "○  ") + label
-                tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#99FFFFFF"))
-            }
-        }
-
-        personalPage.addView(TextView(this).apply {
-            text = "Снег"
-            textSize = 14f
-            setTextColor(Color.parseColor("#66FFFFFF"))
-            setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
-        })
-
-        snowOptions.forEach { (key, label) ->
-            val tv = makeRow("○  $label", Color.parseColor("#99FFFFFF")) {
-                pendingSnowStyle = key
-                refreshSnowRows()
-            }
-            snowRows.add(key to tv)
-            personalPage.addView(tv)
-        }
-        refreshSnowRows()
-
-        val tvSnowFront = TextView(this).apply {
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(dpToPx(4), dpToPx(12), dpToPx(4), dpToPx(6))
-            isClickable = true
-            isFocusable = true
-            text = if (pendingSnowFront) "☑ Снег перед интерфейсом" else "☐ Снег перед интерфейсом"
-            setOnClickListener {
-                pendingSnowFront = !pendingSnowFront
-                text = if (pendingSnowFront) "☑ Снег перед интерфейсом" else "☐ Снег перед интерфейсом"
-            }
-        }
-        personalPage.addView(tvSnowFront)
-
-        personalPage.addView(makeDivider())
-
         personalPage.addView(TextView(this).apply {
             text = "Обои (когда музыка не играет)"
             textSize = 14f
@@ -1161,15 +1089,11 @@ class MainActivity : AppCompatActivity() {
                 InAppDialog.DialogButton("Сохранить") {
                     favoritesAutoHideMs = timeOptions[selectedTimeIdx]
                     screensaverEffect = pendingEffect
-                    snowStyle = pendingSnowStyle
-                    snowFrontEnabled = pendingSnowFront
                     favoriteController.setAutoHideTime(favoritesAutoHideMs)
                     getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
                         .edit()
                         .putLong("fav_auto_hide_ms", favoritesAutoHideMs)
                         .putString("screensaver_effect", screensaverEffect)
-                        .putString("snow_style", snowStyle)
-                        .putBoolean("snow_front", snowFrontEnabled)
                         .apply()
                     applyScreensaverEffect()
                 }

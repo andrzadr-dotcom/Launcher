@@ -14,26 +14,17 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Падающий снег с ощущением глубины.
+ * Падающий снег в режиме «Метель».
  *
- * Три слоя (дальний / средний / ближний): у каждого свой размер, яркость и скорость,
- * поэтому снег выглядит объёмным. Плюс общий ветер с порывами.
- * Снежинки рисуются мягким размытым пятнышком — натуральнее и быстрее жёстких кружков.
- *
- * Три стиля: calm (спокойный), windy (активный), storm (метель).
- * Если isFrontLayer = true — это редкий слой крупных полупрозрачных снежинок
- * поверх интерфейса.
+ * Три слоя глубины (дальний / средний / ближний): у каждого свой размер,
+ * яркость и скорость — поэтому снег выглядит объёмным.
+ * Плюс общий ветер с порывами, который сносит снежинки.
+ * Снежинки рисуются мягким пятнышком — натуральнее и быстрее жёстких кружков.
  */
 class SnowFallView @JvmOverloads constructor(
     ctx: Context,
     attrs: AttributeSet? = null
 ) : View(ctx, attrs) {
-
-    companion object {
-        const val STYLE_CALM = "calm"
-        const val STYLE_WINDY = "windy"
-        const val STYLE_STORM = "storm"
-    }
 
     private data class Flake(
         var x: Float,
@@ -49,44 +40,16 @@ class SnowFallView @JvmOverloads constructor(
     private val flakes = mutableListOf<Flake>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val texDst = RectF()
-    // Чёткий снег переднего слоя: точки и смаз-полоски
-    private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.FILL
-    }
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
+
     private var softTexture: Bitmap? = null
     private val softTextureRadius = 32f
+
     private var isRunning = false
     private var lastFrameMs = 0L
     private var timeSec = 0f
 
     private var windPhase = Random.nextFloat() * 6.2832f
     private var gustPhase = Random.nextFloat() * 6.2832f
-
-    /** Стиль снега: calm / windy / storm */
-    var style: String = STYLE_CALM
-        set(value) {
-            if (field == value) return
-            field = value
-            flakes.clear()
-            if (width > 0 && height > 0) buildFlakes()
-            invalidate()
-        }
-
-    /** true — редкий слой крупных снежинок поверх интерфейса */
-    var isFrontLayer: Boolean = false
-        set(value) {
-            if (field == value) return
-            field = value
-            flakes.clear()
-            if (width > 0 && height > 0) buildFlakes()
-            invalidate()
-        }
 
     fun start() {
         if (isRunning) return
@@ -110,7 +73,7 @@ class SnowFallView @JvmOverloads constructor(
     }
 
     /**
-     * Готовим один раз мягкое размытое пятнышко — потом просто «штампуем» его.
+     * Один раз готовим мягкое пятнышко — потом просто «штампуем» его.
      */
     private fun ensureTexture() {
         if (softTexture != null) return
@@ -138,44 +101,15 @@ class SnowFallView @JvmOverloads constructor(
         flakes.clear()
         ensureTexture()
 
-        // -------- Передний слой: мелкий ЧЁТКИЙ снег, летящий мимо --------
-        if (isFrontLayer) {
-            val frontSpeedMul = if (style == STYLE_STORM) 1.6f else 1f
-            val count = ((width / dp) / 120f).toInt().coerceIn(6, 22)
-            repeat(count) {
-                flakes.add(
-                    Flake(
-                        x = Random.nextFloat() * width,
-                        y = Random.nextFloat() * height,
-                        radius = (Random.nextFloat() * 2.6f + 2.0f) * dp,
-                        speedPx = (Random.nextFloat() * 150f + 120f) * dp * frontSpeedMul,
-                        swayAmp = (Random.nextFloat() * 10f + 4f) * dp,
-                        swayPhase = Random.nextFloat() * 6.2832f,
-                        alpha = Random.nextInt(150, 225),
-                        driftFactor = 1.8f
-                    )
-                )
-            }
-            return
-        }
-
-        // -------- Фон: три слоя глубины --------
-        val cell = when (style) {
-            STYLE_WINDY -> 76f
-            STYLE_STORM -> 52f
-            else -> 68f
-        } * dp
+        // Метель: плотнее и быстрее обычного
+        val cell = 52f * dp
         val total = ((width / cell) * (height / cell)).toInt().coerceIn(55, 420)
 
         val farCount = (total * 0.55f).toInt()
         val midCount = (total * 0.33f).toInt()
         val nearCount = (total - farCount - midCount).coerceAtLeast(0)
 
-        val speedMul = when (style) {
-            STYLE_WINDY -> 1.7f
-            STYLE_STORM -> 2.4f
-            else -> 1.0f
-        }
+        val speedMul = 2.4f
 
         fun addLayer(
             count: Int,
@@ -208,6 +142,7 @@ class SnowFallView @JvmOverloads constructor(
         // Ближние: крупные, яркие, быстрые
         addLayer(nearCount, 3.1f, 5.0f, 48f, 82f, 170, 230, 6f, 15f, 1.65f)
     }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!isRunning || flakes.isEmpty()) return
@@ -222,20 +157,12 @@ class SnowFallView @JvmOverloads constructor(
         val dp = resources.displayMetrics.density
         val bottomEdge = height + 50f * dp
 
-        // Общий ветер: медленное дыхание + порывы
-        val windStrength = when (style) {
-            STYLE_WINDY -> 46f
-            STYLE_STORM -> 100f
-            else -> 15f
-        } * dp
+        // Ветер: медленное дыхание + порывы
+        val windStrength = 100f * dp
         val wind = (
                 sin(timeSec * 0.24f + windPhase) * 0.62f +
                         sin(timeSec * 0.93f + gustPhase) * 0.38f
                 ) * windStrength
-
-        // Передний слой рисуем чётко, в метле — ещё и полосками по движению
-        val sharp = isFrontLayer
-        val streaks = isFrontLayer && style == STYLE_STORM
 
         for (f in flakes) {
             f.y += f.speedPx * dt
@@ -252,32 +179,12 @@ class SnowFallView @JvmOverloads constructor(
             val drawX = f.x + sin(timeSec * 1.6f + f.swayPhase) * f.swayAmp
             val drawY = f.y
 
-            if (!sharp) {
-                // Фон: мягкое размытое пятнышко
-                texDst.set(
-                    drawX - f.radius, drawY - f.radius,
-                    drawX + f.radius, drawY + f.radius
-                )
-                paint.alpha = f.alpha
-                canvas.drawBitmap(tex, null, texDst, paint)
-            } else if (streaks) {
-                // Метель: смаз-полоска по направлению движения + яркая голова
-                val vx = wind * f.driftFactor
-                val vy = f.speedPx
-                val tailSec = 0.045f
-                linePaint.strokeWidth = f.radius * 1.3f
-                linePaint.alpha = (f.alpha * 0.7f).toInt()
-                canvas.drawLine(
-                    drawX - vx * tailSec, drawY - vy * tailSec,
-                    drawX, drawY, linePaint
-                )
-                headPaint.alpha = f.alpha
-                canvas.drawCircle(drawX, drawY, f.radius * 0.85f, headPaint)
-            } else {
-                // Спокойный / активный: чёткая мелкая снежинка
-                headPaint.alpha = f.alpha
-                canvas.drawCircle(drawX, drawY, f.radius, headPaint)
-            }
+            texDst.set(
+                drawX - f.radius, drawY - f.radius,
+                drawX + f.radius, drawY + f.radius
+            )
+            paint.alpha = f.alpha
+            canvas.drawBitmap(tex, null, texDst, paint)
         }
 
         if (isRunning) postInvalidateOnAnimation()
