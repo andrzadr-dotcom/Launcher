@@ -1674,9 +1674,11 @@ class MainActivity : AppCompatActivity() {
             text = "🎨 Прозрачность панели: ${panelLabels[selectedPanelIdx]} (нажмите для смены)"
             setOnClickListener {
                 selectedPanelIdx = (selectedPanelIdx + 1) % panelOptions.size
+                pendingPanelAlpha = panelOptions[selectedPanelIdx]
                 text = "🎨 Прозрачность панели: ${panelLabels[selectedPanelIdx]} (нажмите для смены)"
             }
         }
+
         personalPage.addView(tvPanel)
 
         // ---------- СКОРО ----------
