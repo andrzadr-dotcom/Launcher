@@ -1529,7 +1529,7 @@ class MainActivity : AppCompatActivity() {
 
         var pendingEffect = screensaverEffect
         var pendingTheme = themeId
-        var pendingPanelAlpha = panelAlpha
+
 
         // ---------- ТЕМЫ ----------
         personalPage.addView(TextView(this).apply {
@@ -1655,46 +1655,36 @@ class MainActivity : AppCompatActivity() {
         // ---------- ПАНЕЛЬ ----------
         personalPage.addView(makeDivider())
         personalPage.addView(TextView(this).apply {
-            text = "Панель"
+            text = "Прозрачность панели"
             textSize = 14f
             setTextColor(Color.parseColor("#66FFFFFF"))
             setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
         })
 
         val panelOptions = intArrayOf(0x14, 0x33, 0x73)
-        val panelLabels = arrayOf("Прозрачная", "Лёгкая", "Плотная")
-        var selectedPanelIdx = panelOptions.indexOf(panelAlpha).coerceAtLeast(1)
+        val panelLabels = arrayOf("Прозрачная (8%)", "Лёгкая (20%)", "Плотная (45%)")
+        var selectedPanelIdx = panelOptions.indexOf(panelAlpha)
+        if (selectedPanelIdx < 0) selectedPanelIdx = 1
 
-        val tvPanel = TextView(this).apply {
-            textSize = 17f
-            setTextColor(Color.WHITE)
-            setPadding(dpToPx(4), dpToPx(12), dpToPx(4), dpToPx(12))
-            isClickable = true
-            isFocusable = true
-            text = "🎨 Прозрачность панели: ${panelLabels[selectedPanelIdx]} (нажмите для смены)"
-            setOnClickListener {
-                selectedPanelIdx = (selectedPanelIdx + 1) % panelOptions.size
-                pendingPanelAlpha = panelOptions[selectedPanelIdx]
-                text = "🎨 Прозрачность панели: ${panelLabels[selectedPanelIdx]} (нажмите для смены)"
+        val panelRows = mutableListOf<Pair<Int, TextView>>()
+
+        fun refreshPanelRows() {
+            panelRows.forEach { (idx, tv) ->
+                val selected = selectedPanelIdx == idx
+                tv.text = (if (selected) "●  " else "○  ") + panelLabels[idx]
+                tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#99FFFFFF"))
             }
         }
 
-        personalPage.addView(tvPanel)
-
-        // ---------- СКОРО ----------
-        personalPage.addView(makeDivider())
-        personalPage.addView(TextView(this).apply {
-            text = "Скоро здесь появятся:"
-            textSize = 15f
-            setTextColor(Color.parseColor("#99FFFFFF"))
-            setPadding(dpToPx(4), dpToPx(8), dpToPx(4), dpToPx(8))
-        })
-        personalPage.addView(TextView(this).apply {
-            text = "• Зеркальный режим для праворульной машины"
-            textSize = 15f
-            setTextColor(Color.parseColor("#66FFFFFF"))
-            setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
-        })
+        panelOptions.indices.forEach { idx ->
+            val tv = makeRow("○  ${panelLabels[idx]}", Color.parseColor("#99FFFFFF")) {
+                selectedPanelIdx = idx
+                refreshPanelRows()
+            }
+            panelRows.add(idx to tv)
+            personalPage.addView(tv)
+        }
+        refreshPanelRows()
 
 
         // ================= КАРКАС С ВКЛАДКАМИ =================
@@ -1772,7 +1762,7 @@ class MainActivity : AppCompatActivity() {
                     favoritesAutoHideMs = timeOptions[selectedTimeIdx]
                     screensaverEffect = pendingEffect
                     themeId = pendingTheme
-                    panelAlpha = pendingPanelAlpha
+                    panelAlpha = panelOptions[selectedPanelIdx]
                     favoriteController.setAutoHideTime(favoritesAutoHideMs)
                     getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
                         .edit()
