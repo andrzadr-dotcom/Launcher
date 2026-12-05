@@ -76,6 +76,7 @@ class MediaNotificationListener : NotificationListenerService() {
                 ctrl.transportControls.play()
             }
         }
+
         fun stopPlayback() {
             try {
                 activeController?.transportControls?.stop()
@@ -138,9 +139,10 @@ class MediaNotificationListener : NotificationListenerService() {
 
     private var sessionManager: MediaSessionManager? = null
 
-    private val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-        updateActiveController(controllers)
-    }
+    private val sessionListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            updateActiveController(controllers)
+        }
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
@@ -289,7 +291,8 @@ class MediaNotificationListener : NotificationListenerService() {
         var fallbackMonochromeIcon: Bitmap? = null
         var bestFallbackScore = 0
 
-        val distanceRegex = Regex("""(\d+(?:[.,]\d+)?\s*(?:м|км|m|km))(?=\s|$)""", RegexOption.IGNORE_CASE)
+        val distanceRegex =
+            Regex("""(\d+(?:[.,]\d+)?\s*(?:м|км|m|km))(?=\s|$)""", RegexOption.IGNORE_CASE)
 
         try {
             val recovered = Notification.Builder.recoverBuilder(this, sbn.notification)
@@ -304,7 +307,8 @@ class MediaNotificationListener : NotificationListenerService() {
                 try {
                     val container = FrameLayout(this)
                     val inflated = rv.apply(this, container)
-                    collectTextsAndIcons(inflated, texts, distanceRegex,
+                    collectTextsAndIcons(
+                        inflated, texts, distanceRegex,
                         onIconNearDistance = { bmp ->
                             if (maneuverNearDistance == null) {
                                 maneuverNearDistance = bmp
@@ -513,12 +517,14 @@ class MediaNotificationListener : NotificationListenerService() {
                     unlikedIconId = iconId
                     saveLikeIds()
                 }
+
                 isLikedByRes || nameLower.contains("unlike") || nameLower.contains("убрать") ||
                         nameLower.contains("удалить") || nameLower.contains("в коллекции") -> {
                     isLiked = true
                     likedIconId = iconId
                     saveLikeIds()
                 }
+
                 else -> {
                     if (likedIconId != null && iconId != likedIconId) {
                         isLiked = false

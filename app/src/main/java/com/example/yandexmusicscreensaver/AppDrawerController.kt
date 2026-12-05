@@ -63,11 +63,13 @@ class AppDrawerController(
         loadAppsAsync(recyclerView)
 
     }
+
     fun refreshApps() {
         if (!isOpen) return
         val recyclerView = drawerView?.findViewById<RecyclerView>(R.id.appsRecyclerView) ?: return
         loadAppsAsync(recyclerView)
     }
+
     private fun showAppPopupMenu(anchor: View, app: AppInfo) {
         val inFav = favoriteController.isFavorite(app.packageName)
         val items = mutableListOf<InAppMenu.MenuItem>()
@@ -94,11 +96,13 @@ class AppDrawerController(
 
         inAppMenu.show(anchor, items)
     }
+
     private fun uninstallApp(packageName: String) {
         try {
             val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
             if ((appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0) {
-                Toast.makeText(context, "Системное приложение — удалить нельзя", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Системное приложение — удалить нельзя", Toast.LENGTH_SHORT)
+                    .show()
                 return
             }
 
@@ -116,8 +120,10 @@ class AppDrawerController(
             when {
                 uninstallIntent.resolveActivity(context.packageManager) != null ->
                     context.startActivity(uninstallIntent)
+
                 deleteIntent.resolveActivity(context.packageManager) != null ->
                     context.startActivity(deleteIntent)
+
                 else ->
                     context.startActivity(fallbackIntent)
             }
@@ -128,6 +134,7 @@ class AppDrawerController(
             Toast.makeText(context, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
+
     fun hide() {
         if (!isOpen) return
         isOpen = false
@@ -174,7 +181,8 @@ class AppDrawerController(
         }
     }
 
-    private inner class AppAdapter(private val apps: List<AppInfo>) : RecyclerView.Adapter<AppAdapter.ViewHolder>() {
+    private inner class AppAdapter(private val apps: List<AppInfo>) :
+        RecyclerView.Adapter<AppAdapter.ViewHolder>() {
 
         inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
             val icon: ImageView = view.findViewById(R.id.appIcon)
@@ -193,13 +201,18 @@ class AppDrawerController(
 
             holder.itemView.setOnClickListener {
                 try {
-                    val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
+                    val launchIntent =
+                        context.packageManager.getLaunchIntentForPackage(app.packageName)
                     if (launchIntent != null) {
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(launchIntent)
                         hide() // Закрываем App Drawer при запуске приложения
                     } else {
-                        Toast.makeText(context, "Не удалось запустить ${app.label}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            "Не удалось запустить ${app.label}",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 } catch (e: Exception) {
                     Toast.makeText(context, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()

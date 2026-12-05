@@ -34,12 +34,24 @@ class FavoriteController(
     private val handler = Handler(Looper.getMainLooper())
     private var hideRunnable: Runnable? = null
 
-    private val prefs by lazy { context.getSharedPreferences("favorites_prefs", Context.MODE_PRIVATE) }
+    private val prefs by lazy {
+        context.getSharedPreferences(
+            "favorites_prefs",
+            Context.MODE_PRIVATE
+        )
+    }
     private val rootContainer: FrameLayout? by lazy {
         (context as? android.app.Activity)?.findViewById<FrameLayout>(R.id.rootLayout)
     }
     private val inAppMenu: InAppMenu? by lazy { rootContainer?.let { InAppMenu(context, it) } }
-    private val inAppDialog: InAppDialog? by lazy { rootContainer?.let { InAppDialog(context, it) } }
+    private val inAppDialog: InAppDialog? by lazy {
+        rootContainer?.let {
+            InAppDialog(
+                context,
+                it
+            )
+        }
+    }
     private var favoritePackages = mutableListOf<String>()
 
     // Кэш всех приложений, чтобы не грузить каждый раз при открытии диалога
@@ -84,6 +96,7 @@ class FavoriteController(
     private fun saveFavorites() {
         prefs.edit().putString("fav_packages", favoritePackages.joinToString(",")).apply()
     }
+
     fun isFavorite(pkg: String): Boolean = favoritePackages.contains(pkg)
 
     fun addFavorite(pkg: String): Boolean {
@@ -120,6 +133,7 @@ class FavoriteController(
 
         scheduleAutoHide()
     }
+
     fun closePanel() {
         if (!isOpen) return
         isOpen = false
@@ -132,9 +146,12 @@ class FavoriteController(
             .withEndAction { favoritesPanel.visibility = View.INVISIBLE }
             .start()
     }
+
     private fun recalcGridParams() {
-        val w = favoritesRecyclerView.width - favoritesRecyclerView.paddingLeft - favoritesRecyclerView.paddingRight
-        val h = favoritesRecyclerView.height - favoritesRecyclerView.paddingTop - favoritesRecyclerView.paddingBottom
+        val w =
+            favoritesRecyclerView.width - favoritesRecyclerView.paddingLeft - favoritesRecyclerView.paddingRight
+        val h =
+            favoritesRecyclerView.height - favoritesRecyclerView.paddingTop - favoritesRecyclerView.paddingBottom
         if (w <= 0 || h <= 0) return
 
         var bestCols = 2
@@ -162,6 +179,7 @@ class FavoriteController(
             favoritesRecyclerView.adapter?.notifyDataSetChanged()
         }
     }
+
     private fun scheduleAutoHide() {
         cancelAutoHide()
         if (autoHideMs > 0L) {
@@ -233,7 +251,10 @@ class FavoriteController(
                 }
 
                 listView.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-                    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                    override fun onCreateViewHolder(
+                        parent: ViewGroup,
+                        viewType: Int
+                    ): RecyclerView.ViewHolder {
                         val v = LayoutInflater.from(parent.context)
                             .inflate(R.layout.item_app, parent, false)
                         return object : RecyclerView.ViewHolder(v) {}
@@ -241,7 +262,8 @@ class FavoriteController(
 
                     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                         val app = allInstalledApps[position]
-                        holder.itemView.findViewById<ImageView>(R.id.appIcon).setImageDrawable(app.icon)
+                        holder.itemView.findViewById<ImageView>(R.id.appIcon)
+                            .setImageDrawable(app.icon)
                         holder.itemView.findViewById<TextView>(R.id.appName).text = app.label
                         holder.itemView.setOnClickListener {
                             dialog.dismiss()
@@ -251,7 +273,11 @@ class FavoriteController(
                                     saveFavorites()
                                     refreshGrid()
                                 } else {
-                                    Toast.makeText(context, "Максимум 8 приложений", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        "Максимум 8 приложений",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         }
@@ -272,6 +298,7 @@ class FavoriteController(
             }
         }
     }
+
     private fun showRemoveDialog(app: FavAppInfo) {
         AlertDialog.Builder(context)
             .setTitle("Избранное")
@@ -284,6 +311,7 @@ class FavoriteController(
             .setNegativeButton("Отмена", null)
             .show()
     }
+
     private fun showFavPopupMenu(anchor: View, app: FavAppInfo) {
         cancelAutoHide() // v.26: пауза таймера, пока меню открыто
 
@@ -298,14 +326,17 @@ class FavoriteController(
             scheduleAutoHide()
         }
     }
-    private inner class FavAdapter(private val apps: List<FavAppInfo>) : RecyclerView.Adapter<FavAdapter.ViewHolder>() {
+
+    private inner class FavAdapter(private val apps: List<FavAppInfo>) :
+        RecyclerView.Adapter<FavAdapter.ViewHolder>() {
 
         inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
             val icon: ImageView = view.findViewById(R.id.favIcon)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_favorite, parent, false)
+            val view =
+                LayoutInflater.from(parent.context).inflate(R.layout.item_favorite, parent, false)
             return ViewHolder(view)
         }
 
@@ -344,6 +375,7 @@ class FavoriteController(
                 }
             }
         }
+
         override fun getItemCount(): Int {
             return if (apps.size < 8) apps.size + 1 else apps.size
         }
