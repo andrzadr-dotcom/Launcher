@@ -7,6 +7,10 @@
     android:clipChildren="false"
     android:background="#0D0D12">
 
+    <View
+        android:id="@+id/sceneBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
     <ImageView
         android:id="@+id/wallpaperView"
@@ -524,7 +528,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
         android:layout_margin="12dp"
-        android:text="v.37"
+        android:text="v.38"
         android:textColor="#40FFFFFF"
         android:textSize="14sp" />
 </FrameLayout>

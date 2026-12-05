@@ -121,6 +121,12 @@ class MainActivity : AppCompatActivity() {
     private var favoritesAutoHideMs: Long = 0L // 0 = никогда
 
     private var screensaverEffect: String = "stars" // stars / snow / none
+    // v.39: темы и прозрачность панели
+    private lateinit var sceneBackground: View
+    private lateinit var leftSidePanel: View
+    private var themeId: String = "custom"
+    private var panelAlpha: Int = 0x33
+
     private var wallpaperUri: String = ""
     private var wallpaperBitmap: Bitmap? = null
     private var wallpaperLoadedFor: String = ""
@@ -284,16 +290,61 @@ class MainActivity : AppCompatActivity() {
         favoritesAutoHideMs = prefs.getLong("fav_auto_hide_ms", 0L)
         screensaverEffect = prefs.getString("screensaver_effect", "stars") ?: "stars"
         wallpaperUri = prefs.getString("wallpaper_uri", "") ?: ""
+        themeId = prefs.getString("theme_id", "custom") ?: "custom"
+        panelAlpha = prefs.getInt("panel_alpha", 0x33)
         favoriteController.setAutoHideTime(favoritesAutoHideMs)
-        applyWallpaper()
+        applyPanelTransparency()
+        applyTheme()
     }
+    /** Какой эффект заставки даёт тема. */
+    private fun themeEffect(id: String): String = when (id) {
+        "snow_night" -> "snow"
+        "star_night" -> "stars"
+        else -> "none"
+    }
+
+    /** Применяет фон темы (градиент) или убирает его в режиме «Своё». */
+    private fun applyTheme() {
+        val colors: IntArray? = when (themeId) {
+            "snow_night" -> intArrayOf(
+                Color.parseColor("#0A1020"),
+                Color.parseColor("#1B2A44")
+            )
+            "star_night" -> intArrayOf(
+                Color.parseColor("#05050A"),
+                Color.parseColor("#0D1226")
+            )
+            "warm_evening" -> intArrayOf(
+                Color.parseColor("#1A0F0A"),
+                Color.parseColor("#2A1810")
+            )
+            "pure_black" -> intArrayOf(Color.BLACK, Color.BLACK)
+            else -> null
+        }
+
+        sceneBackground.background = if (colors == null) {
+            null
+        } else {
+            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
+        }
+
+        applyWallpaper()
+        applyScreensaverEffect()
+    }
+
+    /** Красит левую панель по выбранной прозрачности. */
+    private fun applyPanelTransparency() {
+        leftSidePanel.setBackgroundColor(Color.argb(panelAlpha, 0, 0, 0))
+    }
+
     private fun applyScreensaverEffect() {
         if (isAlbumFullScreen()) {
             shootingStarsView.stop()
             snowFallView.stop()
             return
         }
-        when (screensaverEffect) {
+        val effect = if (themeId == "custom") screensaverEffect else themeEffect(themeId)
+        when (effect) {
             "snow" -> {
                 shootingStarsView.stop()
                 snowFallView.start()
@@ -321,6 +372,11 @@ class MainActivity : AppCompatActivity() {
             wallpaperView.visibility = View.GONE
             return
         }
+        // v.39: в режиме темы обои не используются, показывает градиент темы
+        if (themeId != "custom") {
+            wallpaperView.visibility = View.GONE
+            return
+        }
         if (wallpaperUri.isEmpty()) {
             wallpaperView.setImageDrawable(null)
             wallpaperView.visibility = View.GONE
@@ -338,7 +394,7 @@ class MainActivity : AppCompatActivity() {
                 if (wallpaperUri != target) return@runOnUiThread
                 wallpaperBitmap = bmp
                 wallpaperLoadedFor = if (bmp != null) target else ""
-                if (bmp != null && !isAlbumFullScreen()) {
+                if (bmp != null && !isAlbumFullScreen() && themeId == "custom") {
                     wallpaperView.setImageBitmap(bmp)
                     wallpaperView.visibility = View.VISIBLE
                 } else {
@@ -399,6 +455,9 @@ class MainActivity : AppCompatActivity() {
         shootingStarsView = findViewById(R.id.shootingStarsView)
         snowFallView = findViewById(R.id.snowFallView)
         wallpaperView = findViewById(R.id.wallpaperView)
+        sceneBackground = findViewById(R.id.sceneBackground)
+        leftSidePanel = findViewById(R.id.leftSidePanel)
+
         bgBlurArt = findViewById(R.id.bgBlurArt)
         albumArea = findViewById(R.id.albumArea)
         albumCard = findViewById(R.id.albumCard)
@@ -1394,6 +1453,58 @@ class MainActivity : AppCompatActivity() {
         }
 
         var pendingEffect = screensaverEffect
+        var pendingTheme = themeId
+        var pendingPanelAlpha = panelAlpha
+
+        // ---------- ТЕМЫ ----------
+        personalPage.addView(TextView(this).apply {
+            text = "Тема (фон + заставка)"
+            textSize = 14f
+            setTextColor(Color.parseColor("#66FFFFFF"))
+            setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
+        })
+
+        val themeLabels = mapOf(
+            "snow_night" to "Снежная ночь",
+            "star_night" to "Звёздное небо",
+            "warm_evening" to "Тёплый вечер",
+            "pure_black" to "Чистый чёрный",
+            "custom" to "Своё (обои и заставка вручную)"
+        )
+        val themeOrder = listOf("snow_night", "star_night", "warm_evening", "pure_black", "custom")
+        val themeRows = mutableListOf<Pair<String, TextView>>()
+
+        // Ручная настройка — показывается только в теме «Своё»
+        val fineTuning = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        fun refreshThemeRows() {
+            themeRows.forEach { (key, tv) ->
+                val selected = pendingTheme == key
+                tv.text = (if (selected) "●  " else "○  ") + (themeLabels[key] ?: key)
+                tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#99FFFFFF"))
+            }
+            fineTuning.visibility = if (pendingTheme == "custom") View.VISIBLE else View.GONE
+        }
+
+        themeOrder.forEach { key ->
+            val tv = makeRow("○  ${themeLabels[key]}", Color.parseColor("#99FFFFFF")) {
+                pendingTheme = key
+                refreshThemeRows()
+            }
+            themeRows.add(key to tv)
+            personalPage.addView(tv)
+        }
+
+        // ---------- ТОНКАЯ НАСТРОЙКА (только «Своё») ----------
+        fineTuning.addView(makeDivider())
+        fineTuning.addView(TextView(this).apply {
+            text = "Заставка (когда музыка не играет)"
+            textSize = 14f
+            setTextColor(Color.parseColor("#66FFFFFF"))
+            setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
+        })
 
         val effectOptions = listOf(
             "stars" to "Звёзды (падающие)",
@@ -1411,25 +1522,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        personalPage.addView(TextView(this).apply {
-            text = "Заставка (когда музыка не играет)"
-            textSize = 14f
-            setTextColor(Color.parseColor("#66FFFFFF"))
-            setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
-        })
-
         effectOptions.forEach { (key, label) ->
             val tv = makeRow("○  $label", Color.parseColor("#99FFFFFF")) {
                 pendingEffect = key
                 refreshEffectRows()
             }
             effectRows.add(key to tv)
-            personalPage.addView(tv)
+            fineTuning.addView(tv)
         }
         refreshEffectRows()
 
-        personalPage.addView(makeDivider())
-        personalPage.addView(TextView(this).apply {
+        fineTuning.addView(makeDivider())
+        fineTuning.addView(TextView(this).apply {
             text = "Обои (когда музыка не играет)"
             textSize = 14f
             setTextColor(Color.parseColor("#66FFFFFF"))
@@ -1451,14 +1555,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         refreshWallpaperStatus()
-        personalPage.addView(tvWallpaperStatus)
+        fineTuning.addView(tvWallpaperStatus)
 
-        personalPage.addView(makeRow("🖼 Выбрать обои из галереи", Color.WHITE) {
+        fineTuning.addView(makeRow("🖼 Выбрать обои из галереи", Color.WHITE) {
             dialog.dismiss()
             pickWallpaper()
         })
 
-        personalPage.addView(makeRow("⬛ Нет — чёрный фон", Color.parseColor("#CCFFFFFF")) {
+        fineTuning.addView(makeRow("⬛ Нет — чёрный фон", Color.parseColor("#CCFFFFFF")) {
             wallpaperUri = ""
             wallpaperBitmap = null
             wallpaperLoadedFor = ""
@@ -1470,26 +1574,51 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this@MainActivity, "Обои отключены", Toast.LENGTH_SHORT).show()
         })
 
-        personalPage.addView(makeDivider())
+        personalPage.addView(fineTuning)
+        refreshThemeRows()
 
+        // ---------- ПАНЕЛЬ ----------
+        personalPage.addView(makeDivider())
+        personalPage.addView(TextView(this).apply {
+            text = "Панель"
+            textSize = 14f
+            setTextColor(Color.parseColor("#66FFFFFF"))
+            setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
+        })
+
+        val panelOptions = intArrayOf(0x14, 0x33, 0x73)
+        val panelLabels = arrayOf("Прозрачная", "Лёгкая", "Плотная")
+        var selectedPanelIdx = panelOptions.indexOf(panelAlpha).coerceAtLeast(1)
+
+        val tvPanel = TextView(this).apply {
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setPadding(dpToPx(4), dpToPx(12), dpToPx(4), dpToPx(12))
+            isClickable = true
+            isFocusable = true
+            text = "🎨 Прозрачность панели: ${panelLabels[selectedPanelIdx]} (нажмите для смены)"
+            setOnClickListener {
+                selectedPanelIdx = (selectedPanelIdx + 1) % panelOptions.size
+                text = "🎨 Прозрачность панели: ${panelLabels[selectedPanelIdx]} (нажмите для смены)"
+            }
+        }
+        personalPage.addView(tvPanel)
+
+        // ---------- СКОРО ----------
+        personalPage.addView(makeDivider())
         personalPage.addView(TextView(this).apply {
             text = "Скоро здесь появятся:"
             textSize = 15f
             setTextColor(Color.parseColor("#99FFFFFF"))
             setPadding(dpToPx(4), dpToPx(8), dpToPx(4), dpToPx(8))
         })
+        personalPage.addView(TextView(this).apply {
+            text = "• Зеркальный режим для праворульной машины"
+            textSize = 15f
+            setTextColor(Color.parseColor("#66FFFFFF"))
+            setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
+        })
 
-        listOf(
-            "• Прозрачность панели",
-            "• Зеркальный режим для праворульной машины"
-        ).forEach { line ->
-            personalPage.addView(TextView(this).apply {
-                text = line
-                textSize = 15f
-                setTextColor(Color.parseColor("#66FFFFFF"))
-                setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
-            })
-        }
 
         // ================= КАРКАС С ВКЛАДКАМИ =================
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1565,14 +1694,20 @@ class MainActivity : AppCompatActivity() {
                 InAppDialog.DialogButton("Сохранить") {
                     favoritesAutoHideMs = timeOptions[selectedTimeIdx]
                     screensaverEffect = pendingEffect
+                    themeId = pendingTheme
+                    panelAlpha = pendingPanelAlpha
                     favoriteController.setAutoHideTime(favoritesAutoHideMs)
                     getSharedPreferences("screensaver_settings_v21", Context.MODE_PRIVATE)
                         .edit()
                         .putLong("fav_auto_hide_ms", favoritesAutoHideMs)
                         .putString("screensaver_effect", screensaverEffect)
+                        .putString("theme_id", themeId)
+                        .putInt("panel_alpha", panelAlpha)
                         .apply()
-                    applyScreensaverEffect()
+                    applyPanelTransparency()
+                    applyTheme()
                 }
+
             ),
             contentHeightPx = (root.height * 0.62f).toInt()
         )
