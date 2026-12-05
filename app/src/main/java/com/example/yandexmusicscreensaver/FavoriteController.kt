@@ -58,9 +58,27 @@ class FavoriteController(
         autoHideMs = ms
     }
 
+    private fun isAppInstalled(pkg: String): Boolean {
+        return try {
+            context.packageManager.getApplicationInfo(pkg, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun loadSavedFavorites() {
         val savedStr = prefs.getString("fav_packages", "") ?: ""
-        favoritePackages = if (savedStr.isEmpty()) mutableListOf() else savedStr.split(",").toMutableList()
+        val raw = if (savedStr.isEmpty()) {
+            mutableListOf()
+        } else {
+            savedStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+        }
+        // Убираем дубли и приложения, которых нет на этом устройстве:
+        // они не видны в сетке, но занимали место в лимите 8
+        val cleaned = raw.distinct().filter { isAppInstalled(it) }.toMutableList()
+        favoritePackages = cleaned
+        if (cleaned != raw) saveFavorites()
     }
 
     private fun saveFavorites() {
@@ -160,8 +178,8 @@ class FavoriteController(
     private fun refreshGrid() {
         val pm = context.packageManager
         val favApps = mutableListOf<FavAppInfo>()
+        val validPackages = mutableListOf<String>()
 
-        // Загружаем сохраненные приложения
         for (pkg in favoritePackages) {
             if (favApps.size >= 8) break
             try {
@@ -169,9 +187,16 @@ class FavoriteController(
                 val label = pm.getApplicationLabel(appInfo).toString()
                 val icon = pm.getApplicationIcon(appInfo)
                 favApps.add(FavAppInfo(label, pkg, icon))
+                validPackages.add(pkg)
             } catch (_: Exception) {
-                // Приложение было удалено с телефона
+                // Приложение удалено с устройства — место в лимите не занимает
             }
+        }
+
+        // Чистим сохранённый список, чтобы удалённые приложения не держали места
+        if (validPackages.size != favoritePackages.size) {
+            favoritePackages = validPackages.toMutableList()
+            saveFavorites()
         }
 
         favoritesRecyclerView.adapter = FavAdapter(favApps)

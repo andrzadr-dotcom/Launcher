@@ -233,7 +233,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- ЦЕНТРАЛЬНАЯ И ПРАВАЯ ЗОНЫ (80% ВМЕСТЕ: 40% ЧАСЫ/ТРЕК + 40% ОБЛОЖКА) -->
+        <!-- ЦЕНТРАЛЬНАЯ И ПРАВАЯ ЗОНЫ (80%) -->
         <LinearLayout
             android:id="@+id/centerMainArea"
             android:layout_width="0dp"
@@ -244,28 +244,110 @@
             android:clipChildren="false"
             android:gravity="center_vertical">
 
-            <!-- ЗОНА 2: ЧАСЫ, ДАТА И ПЕСНЯ (40% ОТ ЭКРАНА) -->
+            <!-- ЗОНА 1: ОБЛОЖКА + ПОДПИСЬ (левее часов) -->
             <LinearLayout
-                android:id="@+id/clockAndTrackArea"
+                android:id="@+id/albumArea"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="0.50"
+                android:layout_weight="0.57"
                 android:orientation="vertical"
-                android:paddingStart="8dp"
-                android:paddingEnd="28dp"
-                android:clipChildren="false"
-                android:gravity="center_vertical">
+                android:paddingEnd="16dp">
+
+                <androidx.cardview.widget.CardView
+                    android:id="@+id/albumCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    app:cardCornerRadius="28dp"
+                    app:cardElevation="16dp"
+                    app:cardBackgroundColor="#1E1E24">
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent">
+
+                        <ImageView
+                            android:id="@+id/albumArt"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:scaleType="centerCrop" />
+
+                        <View
+                            android:id="@+id/pauseDimOverlay"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="#8C000000"
+                            android:visibility="gone" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="88dp"
+                            android:layout_gravity="bottom"
+                            android:background="@drawable/gradient_bottom" />
+
+                        <ImageButton
+                            android:id="@+id/btnCollapseCard"
+                            android:layout_width="52dp"
+                            android:layout_height="52dp"
+                            android:layout_gravity="top|end"
+                            android:layout_margin="12dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:src="@drawable/ic_close_thin"
+                            app:tint="#E6FFFFFF"
+                            android:scaleType="centerInside"
+                            android:padding="12dp" />
+
+                        <ImageButton
+                            android:id="@+id/btnLike"
+                            android:layout_width="64dp"
+                            android:layout_height="64dp"
+                            android:layout_gravity="bottom|start"
+                            android:layout_margin="14dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:src="@drawable/ic_like_outline"
+                            app:tint="#FFFFFF"
+                            android:alpha="1.0"
+                            android:scaleType="centerInside"
+                            android:padding="10dp" />
+
+                        <ImageButton
+                            android:id="@+id/btnDislike"
+                            android:layout_width="64dp"
+                            android:layout_height="64dp"
+                            android:layout_gravity="bottom|end"
+                            android:layout_margin="14dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:src="@drawable/ic_dislike"
+                            app:tint="#FFFFFF"
+                            android:alpha="1.0"
+                            android:scaleType="centerInside"
+                            android:padding="10dp" />
+                    </FrameLayout>
+                </androidx.cardview.widget.CardView>
+
+            </LinearLayout>
+
+            <!-- ЗОНА 2: ЧАСЫ (справа, всегда в верхнем углу) -->
+            <!-- ЗОНА 2: ЧАСЫ (справа, всегда в верхнем углу) -->
+            <LinearLayout
+                android:id="@+id/clockArea"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.43"
+                android:orientation="vertical"
+                android:gravity="top"
+                android:paddingStart="8dp">
 
                 <TextView
                     android:id="@+id/clockTime"
                     android:layout_width="match_parent"
-                    android:layout_height="156dp"
-                    android:gravity="bottom|start"
+                    android:layout_height="0dp"
+                    android:layout_weight="0.30"
+                    android:gravity="top|end"
                     android:text="12:00"
                     android:textColor="#FFFFFF"
                     android:textSize="140sp"
                     android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="84sp"
+                    android:autoSizeMinTextSize="56sp"
                     android:autoSizeMaxTextSize="220sp"
                     android:autoSizeStepGranularity="2sp"
                     android:fontFamily="sans-serif-medium"
@@ -278,6 +360,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
+                    android:gravity="end"
                     android:text="суббота, 21 ноября"
                     android:textColor="#CCFFFFFF"
                     android:textSize="24sp"
@@ -286,164 +369,52 @@
                     android:ellipsize="end" />
 
                 <Space
-                    android:id="@+id/spacerBetweenDateAndTrack"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:visibility="gone" />
-
+                    android:layout_weight="0.70" />
                 <LinearLayout
                     android:id="@+id/trackInfoContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
+                    android:gravity="end">
 
                     <TextView
                         android:id="@+id/trackTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:singleLine="true"
+                        android:ellipsize="marquee"
+                        android:marqueeRepeatLimit="marquee_forever"
                         android:text="Яндекс Музыка"
                         android:textColor="#FFFFFF"
                         android:textSize="30sp"
-                        android:fontFamily="sans-serif-bold"
-                        android:maxLines="2"
-                        android:ellipsize="end" />
+                        android:fontFamily="sans-serif-bold" />
 
                     <TextView
                         android:id="@+id/trackArtist"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="4dp"
+                        android:gravity="end"
+                        android:singleLine="true"
+                        android:ellipsize="marquee"
+                        android:marqueeRepeatLimit="marquee_forever"
                         android:text="Ожидание трека..."
                         android:textColor="#B3FFFFFF"
                         android:textSize="22sp"
-                        android:fontFamily="sans-serif"
-                        android:maxLines="1"
-                        android:ellipsize="end" />
+                        android:fontFamily="sans-serif" />
                 </LinearLayout>
+
             </LinearLayout>
 
-            <!-- ЗОНА 1: ОБЛОЖКА АЛЬБОМА (40% ОТ ЭКРАНА) - СПРАВА -->
-            <androidx.cardview.widget.CardView
-                android:id="@+id/albumCard"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="0.50"
-                app:cardCornerRadius="28dp"
-                app:cardElevation="16dp"
-                app:cardBackgroundColor="#1E1E24">
-
-                <FrameLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent">
-
-                    <ImageView
-                        android:id="@+id/albumArt"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:scaleType="centerCrop" />
-
-                    <View
-                        android:id="@+id/pauseDimOverlay"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="#8C000000"
-                        android:visibility="gone" />
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="88dp"
-                        android:layout_gravity="bottom"
-                        android:background="@drawable/gradient_bottom" />
-                    <!-- v.36: свернуть обложку в полоску -->
-                    <ImageButton
-                        android:id="@+id/btnCollapseCard"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
-                        android:layout_gravity="top|end"
-                        android:layout_margin="12dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:src="@drawable/ic_close_thin"
-                        app:tint="#E6FFFFFF"
-                        android:scaleType="centerInside"
-                        android:padding="12dp" />
 
 
-                    <!-- Лайк (СЛЕВА) -->
-                    <ImageButton
-                        android:id="@+id/btnLike"
-                        android:layout_width="64dp"
-                        android:layout_height="64dp"
-                        android:layout_gravity="bottom|start"
-                        android:layout_margin="14dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:src="@drawable/ic_like_outline"
-                        app:tint="#FFFFFF"
-                        android:alpha="1.0"
-                        android:scaleType="centerInside"
-                        android:padding="10dp" />
-
-                    <!-- Дизлайк (СПРАВА) -->
-                    <ImageButton
-                        android:id="@+id/btnDislike"
-                        android:layout_width="64dp"
-                        android:layout_height="64dp"
-                        android:layout_gravity="bottom|end"
-                        android:layout_margin="14dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:src="@drawable/ic_dislike"
-                        app:tint="#FFFFFF"
-                        android:alpha="1.0"
-                        android:scaleType="centerInside"
-                        android:padding="10dp" />
-                </FrameLayout>
-            </androidx.cardview.widget.CardView>
         </LinearLayout>
     </LinearLayout>
-    <!-- v.36.3: часы в правом верхнем углу -->
-    <LinearLayout
-        android:id="@+id/cornerClock"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="16dp"
-        android:layout_marginEnd="24dp"
-        android:orientation="vertical"
-        android:gravity="end"
-        android:alpha="0"
-        android:visibility="invisible">
 
-        <TextView
-            android:id="@+id/cornerClockTime"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="12:00"
-            android:textColor="#FFFFFF"
-            android:textSize="64sp"
-            android:fontFamily="sans-serif-medium"
-            android:includeFontPadding="false"
-            android:letterSpacing="-0.02"
-            android:maxLines="1"
-            android:shadowColor="#80000000"
-            android:shadowDx="0"
-            android:shadowDy="0"
-            android:shadowRadius="10" />
-
-        <TextView
-            android:id="@+id/cornerClockDate"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="суббота, 21 ноября"
-            android:textColor="#CCFFFFFF"
-            android:textSize="16sp"
-            android:fontFamily="sans-serif"
-            android:maxLines="1"
-            android:shadowColor="#80000000"
-            android:shadowDx="0"
-            android:shadowDy="0"
-            android:shadowRadius="10" />
-    </LinearLayout>
 
     <!-- v.36: ПОЛОСКА СВЁРНУТОЙ ОБЛОЖКИ -->
     <LinearLayout
@@ -458,7 +429,6 @@
         android:background="@drawable/bg_collapsed_bar"
         android:paddingStart="6dp"
         android:paddingEnd="6dp"
-        android:elevation="10dp"
         android:visibility="gone">
 
         <ImageButton
@@ -497,14 +467,16 @@
                 android:singleLine="true"
                 android:ellipsize="marquee"
                 android:marqueeRepeatLimit="marquee_forever"
+                android:gravity="center"
                 android:text="Яндекс Музыка"
                 android:textColor="#B3FFFFFF"
-                android:textSize="15sp"
-                android:shadowColor="#000000"
+                android:textSize="22sp"
+                android:shadowColor="#80000000"
                 android:shadowDx="0"
                 android:shadowDy="0"
                 android:shadowRadius="6"
                 android:fontFamily="sans-serif" />
+
 
             <TextView
                 android:id="@+id/barTitle"
@@ -514,16 +486,17 @@
                 android:singleLine="true"
                 android:ellipsize="marquee"
                 android:marqueeRepeatLimit="marquee_forever"
+                android:gravity="center"
                 android:text="Название трека"
                 android:textColor="#FFFFFFFF"
-                android:textSize="20sp"
-                android:shadowColor="#000000"
+                android:textSize="30sp"
+                android:shadowColor="#80000000"
                 android:shadowDx="0"
                 android:shadowDy="0"
                 android:shadowRadius="6"
                 android:fontFamily="sans-serif-bold" />
-        </LinearLayout>
 
+        </LinearLayout>
         <ImageButton
             android:id="@+id/btnBarDislike"
             android:layout_width="64dp"
@@ -551,7 +524,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
         android:layout_margin="12dp"
-        android:text="v.37"
+        android:text="v.38"
         android:textColor="#40FFFFFF"
         android:textSize="14sp" />
 
