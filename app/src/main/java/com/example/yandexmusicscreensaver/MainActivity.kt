@@ -874,43 +874,9 @@ class MainActivity : AppCompatActivity() {
 
         val dur = 480L
 
-        applyScreensaverEffect()
-        applyWallpaper()
         pauseDimOverlay.visibility = View.GONE
 
-        // Уходит — мягко начинается, ускоряется к концу
-        albumCard.animate().cancel()
-        albumCard.animate()
-            .translationY(albumCard.height * 1.15f)
-            .alpha(0f)
-            .scaleX(0.96f)
-            .scaleY(0.96f)
-            .setDuration(dur)
-            .setInterpolator(AccelerateInterpolator())
-            .start()
-
-        albumArea.animate().cancel()
-        albumArea.animate()
-            .alpha(0f)
-            .setDuration(dur)
-            .setInterpolator(AccelerateInterpolator())
-            .start()
-
-        trackInfoContainer.animate().cancel()
-        trackInfoContainer.animate()
-            .alpha(0f)
-            .setDuration(dur)
-            .setInterpolator(AccelerateInterpolator())
-            .start()
-
-        bgBlurArt.animate().cancel()
-        bgBlurArt.animate()
-            .alpha(0f)
-            .setDuration(dur)
-            .setInterpolator(AccelerateInterpolator())
-            .start()
-
-        // Приходит — с задержкой 60 мс, мягко
+        // Полоска приходит
         barSwitchWaiting = false
         barTextBlock.animate().cancel()
         barTextBlock.translationX = 0f
@@ -922,17 +888,59 @@ class MainActivity : AppCompatActivity() {
         collapsedBar.translationY = 0f
         collapsedBar.animate()
             .alpha(1f)
-            .setStartDelay(60)
+            .setDuration(320)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        // Обложка продолжает путь с того места, где её отпустил палец:
+        // ничего не сбрасываем и не ждём
+        albumArea.animate().cancel()
+        albumArea.visibility = View.VISIBLE
+        albumArea.alpha = 1f
+
+        albumCard.animate().cancel()
+        albumCard.visibility = View.VISIBLE
+        albumCard.animate()
+            .translationY(
+                if (albumCard.height > 0) albumCard.height * 1.15f else dpToPx(400).toFloat()
+            )
+            .alpha(0f)
+            .scaleX(0.96f)
+            .scaleY(0.96f)
+            .setDuration(dur)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        trackInfoContainer.animate().cancel()
+        trackInfoContainer.visibility = View.VISIBLE
+        trackInfoContainer.alpha = 1f
+        trackInfoContainer.animate()
+            .alpha(0f)
+            .setDuration(dur)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        // Обои показываем сразу (дёшево), эффекты — после волны
+        applyWallpaper()
+
+        bgBlurArt.animate().cancel()
+        bgBlurArt.visibility = View.VISIBLE
+        bgBlurArt.alpha = 0.45f
+        bgBlurArt.animate()
+            .alpha(0f)
             .setDuration(dur)
             .setInterpolator(DecelerateInterpolator())
             .start()
 
         handler.postDelayed({
+            applyScreensaverEffect()
+        }, dur + 80)
+
+        handler.postDelayed({
             isWaveRunning = false
             if (isCardCollapsed) updateMediaAndNavUI()
-        }, dur + 80)
+        }, dur + 160)
     }
-
 
     private fun animateExpandCard() {
         if (!isCardCollapsed) return
