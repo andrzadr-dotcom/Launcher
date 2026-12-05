@@ -534,8 +534,8 @@ class MainActivity : AppCompatActivity() {
         btnCollapseCard = findViewById(R.id.btnCollapseCard)
 
         // Бегущие строки работают только у «выбранных» TextView
-        trackTitle.isSelected = true
-        trackArtist.isSelected = true
+
+        findViewById<TextView>(R.id.buildVersionTag).text = "v." + BuildConfig.VERSION_NAME
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             bgBlurArt.setRenderEffect(

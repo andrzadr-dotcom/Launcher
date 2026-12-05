@@ -396,28 +396,27 @@
                         android:id="@+id/trackTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:ellipsize="marquee"
-                        android:fontFamily="sans-serif-bold"
                         android:gravity="end"
-                        android:marqueeRepeatLimit="marquee_forever"
-                        android:singleLine="true"
+                        android:maxLines="2"
+                        android:ellipsize="end"
                         android:text="Яндекс Музыка"
                         android:textColor="#FFFFFF"
-                        android:textSize="30sp" />
+                        android:textSize="30sp"
+                        android:fontFamily="sans-serif-bold" />
 
                     <TextView
                         android:id="@+id/trackArtist"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:ellipsize="marquee"
-                        android:fontFamily="sans-serif"
                         android:gravity="end"
-                        android:marqueeRepeatLimit="marquee_forever"
-                        android:singleLine="true"
+                        android:maxLines="1"
+                        android:ellipsize="end"
                         android:text="Ожидание трека..."
                         android:textColor="#B3FFFFFF"
-                        android:textSize="22sp" />
+                        android:textSize="22sp"
+                        android:fontFamily="sans-serif" />
+
                 </LinearLayout>
 
             </LinearLayout>
@@ -537,7 +536,6 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
         android:layout_margin="12dp"
-        android:text="v.38"
         android:textColor="#40FFFFFF"
         android:textSize="14sp" />
 </FrameLayout>
