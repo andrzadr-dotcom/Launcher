@@ -37,6 +37,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.view.animation.AccelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -64,6 +65,9 @@ import kotlin.math.min
 class MainActivity : AppCompatActivity() {
 
     private lateinit var shootingStarsView: ShootingStarsView
+    private lateinit var barTextBlock: LinearLayout
+    private var barSwitchWaiting = false
+    private var barSwitchFromRight = false
 
     private lateinit var snowFallView: SnowFallView
     private lateinit var wallpaperView: ImageView
@@ -522,6 +526,7 @@ class MainActivity : AppCompatActivity() {
         collapsedBar = findViewById(R.id.collapsedBar)
         barArtist = findViewById(R.id.barArtist)
         barTitle = findViewById(R.id.barTitle)
+        barTextBlock = findViewById(R.id.barTextBlock)
         btnBarLike = findViewById(R.id.btnBarLike)
         btnBarDislike = findViewById(R.id.btnBarDislike)
         btnBarExpand = findViewById(R.id.btnBarExpand)
@@ -587,14 +592,12 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupCollapsedBar() {
-        // Полоска занимает 80% ширины экрана (правая зона) минус боковые отступы
         collapsedBar.post {
             val lp = collapsedBar.layoutParams as FrameLayout.LayoutParams
             lp.width = (resources.displayMetrics.widthPixels * 0.80f).toInt() - dpToPx(48)
             collapsedBar.layoutParams = lp
         }
 
-        // Бегущая строка бежит только у «выбранного» TextView
         barArtist.isSelected = true
         barTitle.isSelected = true
 
@@ -619,16 +622,16 @@ class MainActivity : AppCompatActivity() {
         btnBarClose.setOnClickListener {
             closeMusic()
         }
+
         btnCollapseCard.setOnClickListener {
             closeMusic()
         }
 
-
-        // Жесты по полоске: вверх — развернуть, влево/вправо — трек,
-        // тап — пауза, долгое нажатие — открыть Яндекс Музыку
+        // Жесты по полоске: текст едет за пальцем, кнопки стоят на месте
         var downX = 0f
         var downY = 0f
         var isSwipe = false
+        var isHorizontal = false
         var isLongPressTriggered = false
 
         val longPressRunnable = Runnable {
@@ -644,21 +647,36 @@ class MainActivity : AppCompatActivity() {
                     downX = event.rawX
                     downY = event.rawY
                     isSwipe = false
+                    isHorizontal = false
                     isLongPressTriggered = false
+                    barTextBlock.animate().cancel()
                     handler.postDelayed(longPressRunnable, 550L)
                     true
                 }
-
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (!isSwipe && (abs(dx) > 20f || abs(dy) > 20f)) {
-                        isSwipe = true
-                        handler.removeCallbacks(longPressRunnable)
+
+                    if (!isSwipe) {
+                        if (abs(dx) > 16f && abs(dx) > abs(dy)) {
+                            isSwipe = true
+                            isHorizontal = true
+                            handler.removeCallbacks(longPressRunnable)
+                        } else if (abs(dy) > 20f) {
+                            isSwipe = true
+                            isHorizontal = false
+                            handler.removeCallbacks(longPressRunnable)
+                        }
+                    }
+
+                    if (isSwipe && isHorizontal) {
+                        barTextBlock.translationX = dx * 0.6f
+                        val maxShift = (collapsedBar.width * 0.5f).coerceAtLeast(1f)
+                        val progress = (abs(dx) / maxShift).coerceIn(0f, 1f)
+                        barTextBlock.alpha = 1f - progress * 0.7f
                     }
                     true
                 }
-
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPressRunnable)
                     val dx = event.rawX - downX
@@ -667,32 +685,72 @@ class MainActivity : AppCompatActivity() {
                     when {
                         isLongPressTriggered -> {
                         }
-
-                        dy < -70f && abs(dy) > abs(dx) -> {
+                        isSwipe && isHorizontal -> {
+                            if (abs(dx) > 70f) {
+                                animateBarSwitch(dx < 0f)
+                            } else {
+                                barTextBlock.animate()
+                                    .translationX(0f)
+                                    .alpha(1f)
+                                    .setDuration(220)
+                                    .setInterpolator(OvershootInterpolator(1.1f))
+                                    .start()
+                            }
+                        }
+                        isSwipe && dy < -70f -> {
                             if (isCardCollapsed) animateExpandCard()
                         }
-
-                        dx > 70f && abs(dx) > abs(dy) -> {
-                            MediaNotificationListener.skipPrevious()
-                            flashBar()
-                        }
-
-                        dx < -70f && abs(dx) > abs(dy) -> {
-                            MediaNotificationListener.skipNext()
-                            flashBar()
-                        }
-
                         event.actionMasked == MotionEvent.ACTION_UP && !isSwipe -> {
                             MediaNotificationListener.playPause()
                         }
                     }
+
                     isSwipe = false
+                    isHorizontal = false
                     true
                 }
-
                 else -> false
             }
         }
+    }
+
+    /** Свайп по полоске: текст уезжает в сторону, трек переключается. */
+    private fun animateBarSwitch(toLeft: Boolean) {
+        barSwitchWaiting = true
+        barSwitchFromRight = !toLeft
+
+        val target = (collapsedBar.width * 0.5f).coerceAtLeast(dpToPx(80).toFloat())
+        barTextBlock.animate().cancel()
+        barTextBlock.animate()
+            .translationX(if (toLeft) -target else target)
+            .alpha(0f)
+            .setDuration(160)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        if (toLeft) MediaNotificationListener.skipNext()
+        else MediaNotificationListener.skipPrevious()
+
+        handler.postDelayed({
+            if (barSwitchWaiting) revealBarText()
+        }, 600L)
+    }
+
+    /** Новый текст приезжает с противоположной стороны. */
+    private fun revealBarText() {
+        if (!barSwitchWaiting) return
+        barSwitchWaiting = false
+
+        val start = (collapsedBar.width * 0.35f).coerceAtLeast(dpToPx(60).toFloat())
+        barTextBlock.animate().cancel()
+        barTextBlock.translationX = if (barSwitchFromRight) start else -start
+        barTextBlock.alpha = 0f
+        barTextBlock.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(260)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
     }
 
     private fun flashBar() {
@@ -771,6 +829,8 @@ class MainActivity : AppCompatActivity() {
             barArtist.visibility = View.VISIBLE
             barArtist.text = artist
         }
+        // v.40: новый трек приехал — впускаем текст
+        if (barSwitchWaiting) revealBarText()
     }
     /**
      * Обложка занимает весь экран (обычный вид с музыкой).
@@ -812,42 +872,65 @@ class MainActivity : AppCompatActivity() {
         isSwipingOut = false
         waitingForNewArtAfterSwipe = false
 
-        val dur = 400L
+        val dur = 480L
 
-        // Под обложкой готовим рабочий стол
         applyScreensaverEffect()
         applyWallpaper()
         pauseDimOverlay.visibility = View.GONE
 
-        // Обложка уходит
+        // Уходит — мягко начинается, ускоряется к концу
         albumCard.animate().cancel()
         albumCard.animate()
-            .translationY(albumCard.height * 1.25f)
+            .translationY(albumCard.height * 1.15f)
+            .alpha(0f)
+            .scaleX(0.96f)
+            .scaleY(0.96f)
             .setDuration(dur)
-            .setInterpolator(DecelerateInterpolator())
+            .setInterpolator(AccelerateInterpolator())
             .start()
 
         albumArea.animate().cancel()
-        albumArea.animate().alpha(0f).setDuration(dur).start()
+        albumArea.animate()
+            .alpha(0f)
+            .setDuration(dur)
+            .setInterpolator(AccelerateInterpolator())
+            .start()
 
-        // v.37: подпись трека уходит вместе с обложкой
         trackInfoContainer.animate().cancel()
-        trackInfoContainer.animate().alpha(0f).setDuration(dur).start()
+        trackInfoContainer.animate()
+            .alpha(0f)
+            .setDuration(dur)
+            .setInterpolator(AccelerateInterpolator())
+            .start()
 
         bgBlurArt.animate().cancel()
-        bgBlurArt.animate().alpha(0f).setDuration(dur).start()
+        bgBlurArt.animate()
+            .alpha(0f)
+            .setDuration(dur)
+            .setInterpolator(AccelerateInterpolator())
+            .start()
 
-        // Полоска приходит
+        // Приходит — с задержкой 60 мс, мягко
+        barSwitchWaiting = false
+        barTextBlock.animate().cancel()
+        barTextBlock.translationX = 0f
+        barTextBlock.alpha = 1f
+
         collapsedBar.animate().cancel()
         collapsedBar.visibility = View.VISIBLE
         collapsedBar.alpha = 0f
         collapsedBar.translationY = 0f
-        collapsedBar.animate().alpha(1f).setDuration(dur).start()
+        collapsedBar.animate()
+            .alpha(1f)
+            .setStartDelay(60)
+            .setDuration(dur)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
 
         handler.postDelayed({
             isWaveRunning = false
             if (isCardCollapsed) updateMediaAndNavUI()
-        }, dur + 60)
+        }, dur + 80)
     }
 
 
@@ -856,54 +939,83 @@ class MainActivity : AppCompatActivity() {
         isCardCollapsed = false
         isWaveRunning = true
 
-        val dur = 400L
+        val dur = 480L
 
-        // Полоска уходит
+        // Уходит полоска
         collapsedBar.animate().cancel()
-        collapsedBar.animate().alpha(0f).setDuration(dur).start()
+        collapsedBar.animate()
+            .alpha(0f)
+            .setDuration(320)
+            .setInterpolator(AccelerateInterpolator())
+            .start()
 
-        // Обложка приходит
+        barSwitchWaiting = false
+        barTextBlock.animate().cancel()
+        barTextBlock.translationX = 0f
+        barTextBlock.alpha = 1f
+
+        // Приходит обложка — мягко, с задержкой 60 мс
         albumArea.animate().cancel()
         albumArea.visibility = View.VISIBLE
         albumArea.alpha = 0f
-        albumArea.animate().alpha(1f).setDuration(dur).start()
+        albumArea.animate()
+            .alpha(1f)
+            .setStartDelay(60)
+            .setDuration(dur)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
 
         albumCard.animate().cancel()
         albumCard.visibility = View.VISIBLE
         albumCard.translationX = 0f
         albumCard.rotation = 0f
-        albumCard.alpha = 1f
-        albumCard.scaleX = 1f
-        albumCard.scaleY = 1f
+        albumCard.alpha = 0f
+        albumCard.scaleX = 0.96f
+        albumCard.scaleY = 0.96f
         albumCard.translationY =
             if (albumCard.height > 0) albumCard.height * 1.15f else dpToPx(400).toFloat()
         albumCard.animate()
             .translationY(0f)
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setStartDelay(60)
             .setDuration(dur)
             .setInterpolator(DecelerateInterpolator())
             .start()
 
-        // v.37: подпись трека возвращается вместе с обложкой
         trackInfoContainer.animate().cancel()
         trackInfoContainer.visibility = View.VISIBLE
         trackInfoContainer.alpha = 0f
-        trackInfoContainer.animate().alpha(1f).setDuration(dur).start()
+        trackInfoContainer.animate()
+            .alpha(1f)
+            .setStartDelay(60)
+            .setDuration(dur)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
 
         bgBlurArt.animate().cancel()
         bgBlurArt.visibility = View.VISIBLE
         bgBlurArt.alpha = 0f
-        bgBlurArt.animate().alpha(0.45f).setDuration(dur).start()
+        bgBlurArt.animate()
+            .alpha(0.45f)
+            .setStartDelay(60)
+            .setDuration(dur)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
         shootingStarsView.stop()
         snowFallView.stop()
         starFieldView.stop()
         wallpaperView.animate().cancel()
         wallpaperView.visibility = View.GONE
-        pauseDimOverlay.visibility =
-            if (MediaNotificationListener.isMusicPaused) View.VISIBLE else View.GONE
+
+        pauseDimOverlay.visibility = if (MediaNotificationListener.isMusicPaused) View.VISIBLE else View.GONE
+
         handler.postDelayed({
             isWaveRunning = false
             if (!isCardCollapsed) updateMediaAndNavUI()
-        }, dur + 60)
+        }, dur + 80)
     }
 
     /**
@@ -1162,7 +1274,10 @@ class MainActivity : AppCompatActivity() {
             collapsedBar.visibility = View.VISIBLE
             collapsedBar.alpha = 1f
             collapsedBar.translationY = 0f
-
+            barSwitchWaiting = false
+            barTextBlock.animate().cancel()
+            barTextBlock.translationX = 0f
+            barTextBlock.alpha = 1f
             pauseDimOverlay.visibility = View.GONE
 
             applyScreensaverEffect()
